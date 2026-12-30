@@ -21,7 +21,6 @@ public static class DashboardCardVisibilityRules
         DashboardCards.Liabilities => IsEmpty(overview.LiabilitiesPerType) && IsEmpty(overview.LiabilitiesPerPosition),
         DashboardCards.Assets => IsEmpty(overview.AssetsPerType) && IsEmpty(overview.AssetsPerPosition),
         DashboardCards.Expenses => IsEmpty(overview.ExpenseDistribution),
-        DashboardCards.Labels => IsEmpty(overview.LabelsValue),
         _ => false,
     };
 

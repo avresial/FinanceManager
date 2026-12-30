@@ -222,16 +222,27 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
     }
 
     [Fact]
-    public async Task GetLabelsValue_ReturnsList()
+    public async Task GetLabelsValue_SplitsSpendingAndOpensOnlyOwnerPayments()
     {
-        await SeedCashEntries();
+        var ct = TestContext.Current.CancellationToken;
+        FinancialLabel food = new() { Name = "Food" };
+        FinancialLabel home = new() { Name = "Home" };
+        _testDatabase.Context.CurrencyEntries.AddRange(
+            new CashEntry(0, _nowUtc, -10m) { UserId = 1, CurrencyId = 0, Labels = [food, home] },
+            new CashEntry(0, _nowUtc, -8m) { UserId = 1, CurrencyId = 0 },
+            new CashEntry(0, _nowUtc, -5m) { UserId = 1, CurrencyId = 1 },
+            new CashEntry(0, _nowUtc, -100m) { UserId = 2, CurrencyId = 0, Labels = [food] });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN,
+            It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         Authorize("TestUser", 1, UserRole.User);
-        int days = 7;
-
-        var result = await new MoneyFlowHttpClient(Client).GetLabelsValue(1, _nowUtc.AddDays(-days), _nowUtc);
-
-        Assert.NotNull(result);
-        Assert.Equal((1 + days) * _valueChange, result.First().Value);
+        var client = new MoneyFlowHttpClient(Client);
+        var result = await client.GetLabelsValue(1, _nowUtc, ct: ct);
+        Assert.Equal(["USD"], result.SkippedCurrencies);
+        Assert.Equal([8m, 5m, 5m], result.Items.Select(x => x.Value));
+        var payment = Assert.Single(await client.GetLabelPayments(1, _nowUtc, 0, food.Id, ct));
+        Assert.Equal((5m, 10m), (payment.Share, payment.Payment));
+        Assert.Equal(8m, Assert.Single(await client.GetLabelPayments(1, _nowUtc, 0, null, ct)).Share);
     }
 
     [Fact]
@@ -282,19 +293,19 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
         _testDatabase.Context.CurrencyEntries.AddRange(
             new CashEntry(0, _nowUtc.AddDays(-2), 1000m) { Labels = [salary], UserId = 1, CurrencyId = DefaultCurrency.PLN.Id },
-            new CashEntry(0, _nowUtc.AddDays(-1), -200m) { Labels = [], UserId = 1, CurrencyId = DefaultCurrency.PLN.Id },
+            new CashEntry(0, _nowUtc, -200m) { Labels = [], UserId = 1, CurrencyId = DefaultCurrency.PLN.Id },
             new CashEntry(0, _nowUtc.AddDays(-1), 5000m) { Labels = [salary], UserId = 2, CurrencyId = DefaultCurrency.PLN.Id });
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
         Authorize("TestUser", 1, UserRole.User);
         var client = new MoneyFlowHttpClient(Client);
         var start = _nowUtc.AddDays(-7);
 
-        var labels = await client.GetLabelsValue(1, start, _nowUtc);
+        var labels = await client.GetLabelsValue(1, _nowUtc, ct: TestContext.Current.CancellationToken);
         var savings = Assert.Single((await Client.GetFromJsonAsync<List<FinanceManager.Domain.MoneyFlow.Entities.SavingsRate>>(
             $"api/MoneyFlow/GetSavingsRate?userId=1&currencyId={DefaultCurrency.PLN.Id}&start={start:O}&end={_nowUtc:O}", TestContext.Current.CancellationToken))!);
         var investment = Assert.Single(await client.GetInvestmentRate(1, DefaultCurrency.PLN, start, _nowUtc).ToListAsync(TestContext.Current.CancellationToken));
 
-        Assert.Equal(1000m, labels.Single(x => x.Name == "Salary").Value);
+        Assert.Equal(200m, Assert.Single(labels.Items).Value);
         Assert.Equal(1000m, savings.Salary);
         Assert.Equal(200m, savings.Spending);
         Assert.Equal(1000m, investment.Salary);
@@ -616,6 +627,7 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         now => $"api/MoneyFlow/GetNetCashFlow/2/{DefaultCurrency.USD.Id}/{now.AddDays(-7):O}/{now:O}",
         now => $"api/MoneyFlow/GetCapital/2/{DefaultCurrency.USD.Id}/{now.AddDays(-7):O}/{now:O}",
         now => $"api/MoneyFlow/GetClosingBalance/2/{DefaultCurrency.USD.Id}/{now.AddDays(-7):O}/{now:O}",
+        now => $"api/MoneyFlow/GetLabelPayments?userId=2&currencyId=0&end={now:O}",
         now => $"api/MoneyFlow/GetLabelsValue?userId=2&start={now.AddDays(-7):O}&end={now:O}",
         now => $"api/MoneyFlow/GetInvestmentRate?userId=2&currencyId={DefaultCurrency.USD.Id}&start={now.AddDays(-7):O}&end={now:O}",
         now => $"api/MoneyFlow/GetMonthlyInvestmentRate?userId=2&currencyId={DefaultCurrency.USD.Id}&start={now.AddDays(-7):O}&end={now:O}",

@@ -64,7 +64,9 @@ public class DashboardQueryServiceTests
             .ReturnsAsync([new(_start, 75)]);
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(new[] { new NameValueResult("Mortgage", -1000) }.ToAsyncEnumerable());
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(new[] { new NameValueResult("Bank A", -1000) }.ToAsyncEnumerable());
-        _labelsValueService.Setup(s => s.GetLabelsValue(_userId, _start, _end, ct)).ReturnsAsync([new("Salary", 5000)]);
+        _labelsValueService.Setup(s => s.GetLabelsValue(_userId, currency, _end, It.IsAny<ISet<string>>(), ct))
+            .Callback<int, Currency, DateTime, ISet<string>, CancellationToken>((_, _, _, codes, _) => codes.Add("USD"))
+            .ReturnsAsync([new("Rent", 5000, 7)]);
         _assetsService.Setup(s => s.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AssetsDistributionResult([new("Cash", 3000)], [new("Bank A", 3000)]));
         _expenseDistributionService.Setup(s => s.GetExpenseDistribution(_userId, currency, _start, _end, ct)).ReturnsAsync([new("Food", 400)]);
@@ -90,11 +92,12 @@ public class DashboardQueryServiceTests
         Assert.Equal(["CHF"], result.ClosingBalanceSkippedCurrencies);
         Assert.Single(result.LiabilitiesPerType);
         Assert.Single(result.LiabilitiesPerPosition);
-        Assert.Single(result.LabelsValue);
+        Assert.Equal(7, Assert.Single(result.LabelsValue).LabelId);
+        Assert.Equal(["USD"], result.LabelsSkippedCurrencies);
         Assert.Single(result.AssetsPerType);
         Assert.Single(result.AssetsPerPosition);
         Assert.Single(result.ExpenseDistribution);
-        Assert.Equal("Salary", result.LabelsValue[0].Name);
+        Assert.Equal("Rent", result.LabelsValue[0].Name);
         Assert.Equal("Food", result.ExpenseDistribution[0].Name);
     }
 

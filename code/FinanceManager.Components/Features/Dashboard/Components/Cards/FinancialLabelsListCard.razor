@@ -1,8 +1,8 @@
 <FinancialLabelsListCardView Height="@Height"
                              IsLoading="_isLoading"
                              HasError="_hasError"
-                             CurrencyShortName="@_currency.ShortName"
+                             CurrencyShortName="@_currency.ShortName" CurrencyId="_currency.Id"
+                             SkippedCurrencies="_skipped"
                              Data="_data"
-                             StartDateTime="StartDateTime"
                              EndDateTime="EndDateTime"
                              OnRetry="LoadData" />

@@ -18,6 +18,23 @@ public class DashboardCashReadsTests
     private static readonly DateTime _end = _start.AddHours(11);
 
     [Fact]
+    public async Task Outflows_ReuseCoveringExpenseReadOnlyWithinSameOwnerAndCutoff()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reader = new Mock<ICashTransactionReader>(MockBehavior.Strict);
+        reader.Setup(x => x.GetLabeledEntries(1, _start, _end, true, true, null, ct))
+            .ReturnsAsync([new(0, _start, -30m, []), new(0, _end, -10m, [1])]);
+        reader.Setup(x => x.GetLabeledEntries(2, _start, _end, true, true, null, ct)).ReturnsAsync([]);
+        reader.Setup(x => x.GetLabeledEntries(1, _start, _end.AddTicks(-1), true, true, null, ct)).ReturnsAsync([]);
+        var reads = new DashboardCashReads();
+        Assert.Equal(2, (await reads.GetOutflows(reader.Object, 1, _start, _end, ct)).Count);
+        Assert.Equal(-10m, Assert.Single(await reads.GetOutflows(reader.Object, 1, _start.AddTicks(1), _end, ct)).ValueChange);
+        Assert.Empty(await reads.GetOutflows(reader.Object, 2, _start, _end, ct));
+        Assert.Empty(await reads.GetOutflows(reader.Object, 1, _start, _end.AddTicks(-1), ct));
+        reader.Verify(x => x.GetLabeledEntries(1, _start, _end, true, true, null, ct), Times.Once);
+    }
+
+    [Fact]
     public async Task ValueRange_ReusesOnlyTheSameOwnerAndExactRange()
     {
         var ct = TestContext.Current.CancellationToken;

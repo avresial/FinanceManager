@@ -1,0 +1,87 @@
+@using FinanceManager.Components.Features.Identity.Services
+@using FinanceManager.Components.Features.MoneyFlow.HttpClients
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Domain.MoneyFlow.Entities
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+
+<MudDialog>
+    <DialogContent>
+        @if (_failed)
+        {
+            <p role="alert">Couldn’t load payments</p>
+            <MudButton OnClick="Load">Try again</MudButton>
+        }
+        else if (_payments is null)
+        {
+            <MudProgressLinear Indeterminate aria-label="Loading payments" />
+        }
+        else if (_payments.Count == 0)
+        {
+            <p>No matching payments</p>
+        }
+        else
+        {
+            @foreach (var payment in _payments)
+            {
+                <div class="d-flex justify-space-between gap-3 py-2">
+                    <div style="overflow-wrap:anywhere">
+                        @(string.IsNullOrWhiteSpace(payment.Description) ? "Payment" : payment.Description)
+                        <MudText Typo="Typo.caption" HtmlTag="div">@DateFormatter.Format(payment.PostingDate)</MudText>
+                    </div>
+                    <div class="text-right" style="white-space:nowrap;font-variant-numeric:tabular-nums">
+                        @MoneyFormatter.Format(payment.Share, CurrencyCode)
+                        @if (payment.Payment != payment.Share)
+                        {
+                            <MudText Typo="Typo.caption" HtmlTag="div">of @MoneyFormatter.Format(payment.Payment, CurrencyCode)</MudText>
+                        }
+                    </div>
+                </div>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog?.Close()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Inject] public required ILoginService Login { get; set; }
+    [Inject] public required MoneyFlowHttpClient Client { get; set; }
+    [Inject] public required ILogger<LabelPaymentsDialog> Logger { get; set; }
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+    [Parameter] public int? LabelId { get; set; }
+    [Parameter] public int CurrencyId { get; set; }
+    [Parameter] public string CurrencyCode { get; set; } = "";
+    [Parameter] public DateTime End { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private List<LabelPayment>? _payments;
+    private bool _failed;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        _failed = false;
+        try
+        {
+            var user = await Login.GetLoggedUser();
+            if (_lifetime.IsCancellationRequested) return;
+            if (user is null) _failed = true;
+            else _payments = await Client.GetLabelPayments(user.UserId, End, CurrencyId, LabelId, _lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Could not load label payments");
+            _failed = true;
+        }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}
