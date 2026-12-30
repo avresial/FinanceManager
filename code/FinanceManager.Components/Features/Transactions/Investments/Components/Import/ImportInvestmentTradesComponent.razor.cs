@@ -238,6 +238,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
         new($"Row {conflict.Row.RowNumber} · {conflict.ExistingOccurrences switch
         {
             0 => "No identical trades",
+            1 when conflict.Row.UnitPrice == 0 => "Possible match without the unit price",
             1 => "1 identical trade already recorded",
             var count => $"{count} identical trades already recorded"
         }}");

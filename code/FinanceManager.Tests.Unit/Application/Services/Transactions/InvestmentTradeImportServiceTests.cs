@@ -53,6 +53,113 @@ public class InvestmentTradeImportServiceTests
             });
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ZeroPriceReplayReviewsOnlyRecoveredOccurrences(int recovered)
+    {
+        for (var index = 0; index < 2; index++)
+        {
+            var trade = Existing();
+            trade.UnitPrice = index < recovered ? 100m : 0m;
+            _existing.Add(trade);
+        }
+
+        var result = await Service().ImportAsync(7, [Unpriced(2), Unpriced(3)], TestContext.Current.CancellationToken);
+
+        Assert.Empty(_saved);
+        Assert.Equal(2 - recovered, result.ExactMatches);
+        Assert.Equal(recovered, result.Conflicts.Count);
+        Assert.All(result.Conflicts, conflict => Assert.True(conflict.ExistingOccurrences > 0));
+    }
+
+    [Fact]
+    public async Task ExactPricedRowsTakePriorityAndEachRemainingTradeCoversOnlyOneOccurrence()
+    {
+        _existing.AddRange([Existing(), Existing()]);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2), Unpriced(3), Row(4)], ct);
+
+        Assert.Equal(1, review.ExactMatches);
+        Assert.Collection(review.Conflicts,
+            possible => Assert.Equal((2, 1), (possible.Trade.Row.RowNumber, possible.ExistingOccurrences)),
+            surplus => Assert.Equal((3, 0), (surplus.Trade.Row.RowNumber, surplus.ExistingOccurrences)));
+        Assert.Empty(_saved);
+
+        await service.ResolveAsync(7, review, new HashSet<int> { 3 }, ct);
+        Assert.Equal(0m, Assert.Single(_saved).UnitPrice);
+    }
+
+    [Fact]
+    public async Task ManualPriceIsPreservedAndSeparateTradesStillImport()
+    {
+        var trade = Existing();
+        trade.UnitPrice = 123m;
+        _existing.Add(trade);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2)], ct);
+        Assert.Single(review.Conflicts);
+        await service.ResolveAsync(7, review, new HashSet<int>(), ct);
+        Assert.Empty(_saved);
+        Assert.Equal(123m, trade.UnitPrice);
+
+        var separate = await service.ImportAsync(7, [Row(3), Unpriced(4) with { Fee = 1m },
+            Unpriced(5) with { Quantity = 3m }, Unpriced(6) with { Type = InvestmentTransactionTypeDto.Sell }], ct);
+        Assert.Equal(4, separate.Imported);
+    }
+
+    [Fact]
+    public async Task ResolveCountsNewOccurrencesEvenIfTheirPriceWasRecoveredDuringReview()
+    {
+        _existing.Add(Existing());
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Row(2), Unpriced(3)], ct);
+        Assert.Equal(0, Assert.Single(review.Conflicts).ExistingOccurrences);
+
+        _existing.Add(Existing());
+        await service.ResolveAsync(7, review, new HashSet<int> { 3 }, ct);
+        Assert.Empty(_saved);
+    }
+
+    [Fact]
+    public async Task TwoRecoveredTradesLeaveOneNewRowAndDoNotConsumeAnExplicitAddition()
+    {
+        _existing.AddRange([Existing(), Existing()]);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2), Unpriced(3), Unpriced(4), Row(5) with { UnitPrice = 90m }], ct);
+        Assert.Equal([2, 3], review.Conflicts.Select(x => x.Trade.Row.RowNumber));
+        Assert.Equal([0m, 90m], _saved.Select(x => x.UnitPrice));
+
+        foreach (var request in _saved)
+        {
+            var trade = Existing();
+            trade.UnitPrice = request.UnitPrice;
+            _existing.Add(trade);
+        }
+        var result = await service.ResolveAsync(7, review, new HashSet<int> { 2 }, ct);
+        Assert.Equal(3, result.Imported);
+    }
+
+    [Fact]
+    public async Task ResolveReservesNewExactMatchBeforeConsideringUnpricedRows()
+    {
+        _existing.Add(Existing());
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Row(2), Unpriced(3), Row(4)], ct);
+        _existing.Add(Existing());
+
+        await service.ResolveAsync(7, review, new HashSet<int> { 3, 4 }, ct);
+        Assert.Equal(0m, Assert.Single(_saved).UnitPrice);
+    }
+
+    private static InvestmentTradeImportRow Unpriced(int number) => Row(number) with { UnitPrice = 0m };
+
     [Fact]
     public async Task CountsExactOccurrencesAndHoldsOnlySurplusInTheOverlappingListingDay()
     {

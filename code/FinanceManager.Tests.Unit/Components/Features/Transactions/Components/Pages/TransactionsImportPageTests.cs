@@ -70,14 +70,15 @@ public class TransactionsImportPageTests
 
     [Theory]
     [InlineData(null, 4)]
-    [InlineData("Add file trades for all", 3, 4)]
+    [InlineData("Add file trades for all", 3, 4, 5)]
     [InlineData("Keep mine for all")]
     public async Task InvestmentReviewRetainsRowDefaultsAndBulkChoices(string? action, params int[] expectedRows)
     {
         var id = Guid.NewGuid();
         var buy = new InvestmentTradeImportRow(3, new DateOnly(2026, 3, 16), "CSPX", InvestmentTransactionTypeDto.Buy, 1m, 500m, "USD");
         var sell = buy with { RowNumber = 4, Type = InvestmentTransactionTypeDto.Sell };
-        var review = new InvestmentImportJobStatus(id, true, 0, 0, 1, 0, [], [new(buy, 1), new(sell, 0)]);
+        var unpriced = buy with { RowNumber = 5, UnitPrice = 0m };
+        var review = new InvestmentImportJobStatus(id, true, 0, 0, 1, 0, [], [new(buy, 1), new(sell, 0), new(unpriced, 1)]);
         const string import = "/api/transactions/investment/import";
         var resolve = $"{import}/jobs/{id}/resolve";
         using var handler = new RecordingHttpHandler(request => new HttpResponseMessage(HttpStatusCode.OK)
@@ -107,6 +108,7 @@ public class TransactionsImportPageTests
         {
             Assert.Contains("1 identical trade already recorded", cut.Markup);
             Assert.Contains("No identical trades", cut.Markup);
+            Assert.Contains("Possible match without the unit price", cut.Markup);
             Assert.False(cut.FindAll("button").Single(button => button.TextContent.Trim() == "Finish").HasAttribute("disabled"));
         });
 
