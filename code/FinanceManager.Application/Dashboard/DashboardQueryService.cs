@@ -1,3 +1,6 @@
+using FinanceManager.Application.MoneyFlow.Assets;
+using FinanceManager.Application.MoneyFlow.Balances;
+using FinanceManager.Application.MoneyFlow.NetWorth;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Dashboard.Services;
@@ -60,17 +63,28 @@ public class DashboardQueryService(
         var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
         if (currency is null) return null;
 
+        var cashReads = new DashboardCashReads();
         HashSet<string> skippedNetWorth = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> skippedClosingBalance = new(StringComparer.OrdinalIgnoreCase);
-        var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skippedNetWorth, cancellationToken);
+        var netWorth = await (netWorthService is NetWorthService netWorthCalculator
+            ? netWorthCalculator.GetNetWorthSeries(userId, currency, start, end, skippedNetWorth, cancellationToken, cashReads)
+            : netWorthService.GetNetWorthSeries(userId, currency, start, end, skippedNetWorth, cancellationToken));
         cancellationToken.ThrowIfCancellationRequested();
         HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
-        var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken);
-        var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end, skippedClosingBalance, cancellationToken);
-        var liabilitiesPerType = await liabilitiesService.GetEndLiabilitiesPerType(userId, start, end).ToListAsync(cancellationToken);
-        var liabilitiesPerPosition = await liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end).ToListAsync(cancellationToken);
+        var balanceCalculator = balanceService as BalanceService;
+        var netCashFlow = await (balanceCalculator?.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken, cashReads)
+            ?? balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken));
+        var closingBalance = await (balanceCalculator?.GetClosingBalance(userId, currency, start, end, skippedClosingBalance, cancellationToken, cashReads)
+            ?? balanceService.GetClosingBalance(userId, currency, start, end, skippedClosingBalance, cancellationToken));
+        var liabilitiesCalculator = liabilitiesService as LiabilitiesService;
+        var liabilitiesPerType = await (liabilitiesCalculator?.GetEndLiabilitiesPerType(userId, end, cashReads)
+            ?? liabilitiesService.GetEndLiabilitiesPerType(userId, start, end)).ToListAsync(cancellationToken);
+        var liabilitiesPerPosition = await (liabilitiesCalculator?.GetEndLiabilitiesPerPosition(userId, end, cashReads)
+            ?? liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end)).ToListAsync(cancellationToken);
         var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end, cancellationToken);
-        var assets = await assetsService.GetEndAssetsDistribution(userId, currency, end, cancellationToken);
+        var assets = await (assetsService is AssetsService assetsCalculator
+            ? assetsCalculator.GetEndAssetsDistribution(userId, currency, end, cancellationToken, cashReads)
+            : assetsService.GetEndAssetsDistribution(userId, currency, end, cancellationToken));
         var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 

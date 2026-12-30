@@ -113,7 +113,7 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph Find["Find an instrument"]
-        DS["InvestmentInstrumentDiscoveryService<br/>OpenFIGI identity/venues + Alpha Vantage symbol search, merged<br/>search: cached 15 min, degraded results too<br/>admin venue expansion: cached only when complete"]
+        DS["InvestmentInstrumentDiscoveryService<br/>OpenFIGI identity/venues + Alpha Vantage symbol search, merged<br/>complete results cached for 15 minutes"]
     end
     subgraph Write["Write to the catalog"]
         U["User investment import<br/>InstrumentImportService"]
@@ -236,6 +236,10 @@ Administrator import persists both resolved and failed diagnostic mappings, whil
 | `DELETE listings/{listingId}/prices/manual/{yyyy-MM-dd}` | 204, or 404 when the day has no manual price |
 
 Rows without a problem are saved in one step even when others are refused, so one typing mistake does not lose the rest. `row` starts at 0. `reason` is `InvalidPrice`, `InvalidDay` (in the future, on a weekend, or before 1900), `UnknownListing`, `ListingWithoutCurrency`, `WrongCurrency` or `Duplicate`. Every row that shares its listing and day with another valid row is a `Duplicate` and none of them is saved, because nothing tells which price is right. `currency` can be left out; when given it must be the listing's trading currency. A request that cannot be read, such as one with an impossible date, is refused as a whole with 400. When another request saves the same day at the same moment, nothing is saved and the answer is 409. Listings and existing manual prices are each read once per request.
+
+### Instrument picker discovery
+
+Concurrent searches for the same normalized query and OpenFIGI enablement share the provider lookup within one host. The lookup has its own service scope and continues while a caller is still waiting. Complete provider answers use the existing 15-minute cache. A partial response after a provider failure is returned to the current callers and a subsequent search can retry it. Each picker request reads the current catalog in its own scope, ranks its options and issues fresh external selection IDs. See [discovery](../../../code/FinanceManager.Application/Assets/Discovery/InvestmentInstrumentDiscoveryService.cs) and [picker search](../../../code/FinanceManager.Application/Assets/Discovery/InvestmentInstrumentSearchService.cs).
 
 ### Admin catalog discovery
 

@@ -6,6 +6,7 @@ using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared;
+using FinanceManager.Domain.Transactions.Shared.Dtos;
 
 namespace FinanceManager.Application.MoneyFlow.NetWorth;
 
@@ -18,9 +19,12 @@ public class LiabilitiesService(ICashTransactionReader cashTransactionReader, IC
     public async Task<bool> HasLiabilities(int userId) =>
         (await cashTransactionReader.GetPositions(userId, DateTime.UtcNow)).Any(p => p.Value < 0m);
 
-    public async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerPosition(int userId, DateTime start, DateTime end)
+    public IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerPosition(int userId, DateTime start, DateTime end) =>
+        GetEndLiabilitiesPerPosition(userId, end, null);
+
+    internal async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerPosition(int userId, DateTime end, DashboardCashReads? cashReads)
     {
-        var liabilities = (await cashTransactionReader.GetPositions(userId, end)).Where(p => p.Value < 0m).ToList();
+        var liabilities = await GetEndLiabilities(userId, end, cashReads);
         if (liabilities.Count == 0) yield break;
 
         var names = await GetCurrencyNames();
@@ -34,9 +38,12 @@ public class LiabilitiesService(ICashTransactionReader cashTransactionReader, IC
             };
     }
 
-    public async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerType(int userId, DateTime start, DateTime end)
+    public IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerType(int userId, DateTime start, DateTime end) =>
+        GetEndLiabilitiesPerType(userId, end, null);
+
+    internal async IAsyncEnumerable<NameValueResult> GetEndLiabilitiesPerType(int userId, DateTime end, DashboardCashReads? cashReads)
     {
-        var liabilities = (await cashTransactionReader.GetPositions(userId, end)).Where(p => p.Value < 0m).ToList();
+        var liabilities = await GetEndLiabilities(userId, end, cashReads);
         if (liabilities.Count == 0) yield break;
 
         // The total adds balances in their own currencies. When they all share one, the figure carries that code instead of
@@ -45,6 +52,10 @@ public class LiabilitiesService(ICashTransactionReader cashTransactionReader, IC
         var code = currencyIds.Count == 1 ? (await GetCurrencyNames()).GetValueOrDefault(currencyIds[0]) : null;
         yield return new NameValueResult() { Name = "Cash", Value = liabilities.Sum(p => p.Value), CurrencyCode = code };
     }
+
+    private async Task<List<OwnerLedgerPosition>> GetEndLiabilities(int userId, DateTime end, DashboardCashReads? cashReads) =>
+        (await (cashReads?.GetPositions(cashTransactionReader, userId, end, default)
+            ?? cashTransactionReader.GetPositions(userId, end))).Where(p => p.Value < 0m).ToList();
 
     public async IAsyncEnumerable<TimeSeriesModel> GetLiabilitiesTimeSeries(int userId, DateTime start, DateTime end)
     {

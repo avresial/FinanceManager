@@ -145,6 +145,8 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         var entries = context.CurrencyEntries.AsNoTracking().Where(e => e.UserId == userId);
         if (query.Start is DateTime start) entries = entries.Where(e => e.PostingDate >= start);
         if (query.End is DateTime end) entries = entries.Where(e => e.PostingDate <= end);
+        if (query is CashRulePreviewQuery rulePreview)
+            entries = CashRulePreviewFilter.Apply(entries, rulePreview.Conditions, context.Database.IsSqlServer());
         if (query.Boundary is OwnerHistoryBoundary cursor)
         {
             // Redundant next to the OR below, but lets the index start at the cursor instead of filtering every newer row.
@@ -158,14 +160,16 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         // Stored names are trimmed too: a label saved as " Rent " is offered (and selected) as "Rent".
         if (query.NormalizedLabels() is { Count: > 0 } labelNames)
             entries = entries.Where(e => e.Labels.Any(l => labelNames.Contains(l.Name.Trim().ToUpper())));
+        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
+            entries = entries.Where(e => context.Currencies
+                .Where(c => c.ShortName != null && currencies.Contains(c.ShortName.ToUpper()))
+                .Select(c => c.Id).Contains(e.CurrencyId));
 
         var rows = entries.Select(e => new HistoryRow
         {
             Entry = e,
             Currency = context.Currencies.Where(c => c.Id == e.CurrencyId).Select(c => c.ShortName).FirstOrDefault()
         });
-        if (query.NormalizedCurrencies() is { Count: > 0 } currencies)
-            rows = rows.Where(x => x.Currency != null && currencies.Contains(x.Currency.ToUpper()));
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var term = query.Search.Trim().ToUpperInvariant();
@@ -238,13 +242,16 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
     public Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        return OwnerRunningTotals.After(OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
+        var ledger = OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
         {
             PartitionId = e.CurrencyId,
             EntryId = e.EntryId,
             PostingDate = e.PostingDate,
             ValueChange = e.ValueChange
-        }), entryIds, ct);
+        });
+        return context.Database.IsNpgsql()
+            ? PostgreSqlOwnerRunningTotals.After(context, PostgreSqlOwnerRunningTotals.Ledger.Cash, userId, ledger, entryIds, ct)
+            : OwnerRunningTotals.After(ledger, entryIds, ct);
     }
 
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)
