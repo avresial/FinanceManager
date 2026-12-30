@@ -41,8 +41,11 @@
                                 @if (chart.Baseline is string baseline)
                                 {
                                     <line x1="0" x2="208" y1="@baseline" y2="@baseline" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
-                                    <path d="@chart.Path" class="gain" style="clip-path:inset(0 0 @chart.Bottom 0)" vector-effect="non-scaling-stroke" />
-                                    <path d="@chart.Path" class="loss" style="clip-path:inset(@chart.Top 0 0 0)" vector-effect="non-scaling-stroke" />
+                                    @* An inset() clip is measured on the line's own box, not on the chart, so the split uses clip paths in chart units. *@
+                                    <clipPath id="@($"gain-{row.Key}")"><rect width="208" height="@chart.Split" /></clipPath>
+                                    <clipPath id="@($"loss-{row.Key}")"><rect width="208" height="40" y="@chart.Split" /></clipPath>
+                                    <path d="@chart.Path" class="gain" clip-path="@($"url(#gain-{row.Key})")" vector-effect="non-scaling-stroke" />
+                                    <path d="@chart.Path" class="loss" clip-path="@($"url(#loss-{row.Key})")" vector-effect="non-scaling-stroke" />
                                 }
                                 else
                                 {

@@ -51,6 +51,11 @@ public class PortfolioCardsTests
         Assert.Equal("+10%", cut.Find("strong.gain").TextContent);
         Assert.Equal("-5%", cut.Find("strong.loss").TextContent);
         Assert.Equal(2, cut.Find("path.gain").GetAttribute("d")!.Count(c => c == 'M'));
+        // Cost 100 between 90 and 110 is the middle of the chart. The split is in chart units, each path naming its own clip.
+        Assert.Equal("20", cut.Find("line").GetAttribute("y1"));
+        Assert.Equal("21", cut.Find("[id='gain-listing-1'] rect").GetAttribute("height"));
+        Assert.Equal("21", cut.Find("[id='loss-listing-1'] rect").GetAttribute("y"));
+        Assert.Equal(["url(#gain-listing-1)", "url(#gain-bond-1)", "url(#gain-listing-2)"], cut.FindAll("path.gain").Select(p => p.GetAttribute("clip-path")));
         await cut.InvokeAsync(() => cut.FindAll("button.holding")[1].Click());
         Assert.Contains("Face value 100.00 PLN", cut.Find(".detail").TextContent);
         Assert.Contains("95.00 PLN", cut.Find(".detail").TextContent);

@@ -38,11 +38,11 @@ public partial class InvestmentHoldingCard
         _ => change.Value.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + "%"
     };
 
-    private static (string Path, string? Baseline, string Top, string Bottom) Chart(HoldingPricesDto row)
+    private static (string Path, string? Baseline, string Split) Chart(HoldingPricesDto row)
     {
         decimal? basis = row.Units > 0 ? row.Cost / row.Units : null;
         var points = row.Prices.Append(basis).OfType<decimal>().ToArray();
-        if (points.Length == 0) return ("", null, "", "");
+        if (points.Length == 0) return ("", null, "");
         var low = points.Min();
         var high = points.Max();
         decimal Y(decimal price) => high == low ? 20 : 37 - (price - low) / (high - low) * 34;
@@ -60,9 +60,9 @@ public partial class InvestmentHoldingCard
             if (move) path.Append("h0");
             move = false;
         }
-        if (basis is not decimal paid) return (path.ToString(), null, "", "");
+        if (basis is not decimal paid) return (path.ToString(), null, "");
         var y = Y(paid);
-        return (path.ToString(), y.ToString(CultureInfo.InvariantCulture),
-            FormattableString.Invariant($"{y * 2.5m}%"), FormattableString.Invariant($"{100 - y * 2.5m}%"));
+        // Half a stroke below the line, so a price equal to the cost is not drawn half red.
+        return (path.ToString(), y.ToString("0.###", CultureInfo.InvariantCulture), (y + 1).ToString("0.###", CultureInfo.InvariantCulture));
     }
 }

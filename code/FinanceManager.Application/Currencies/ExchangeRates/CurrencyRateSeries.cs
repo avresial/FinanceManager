@@ -39,6 +39,12 @@ internal static class CurrencyRateSeries
             : cancellationToken == default
             ? await exchangeService.GetExchangeRateAsync(fromCurrency, toCurrency, startDate, endDate)
             : await exchangeService.GetExchangeRateAsync(fromCurrency, toCurrency, startDate, endDate, cancellationToken);
+        return FillGaps(rates, startDate, endDate, fillBeforeFirstRate);
+    }
+
+    public static Dictionary<DateTime, decimal> FillGaps(
+        IEnumerable<(DateTime Date, decimal? Value)> rates, DateTime startDate, DateTime endDate, bool fillBeforeFirstRate = true)
+    {
         var knownRates = rates
             .Where(x => x.Value is > 0m)
             .ToDictionary(x => x.Date.Date, x => x.Value!.Value);

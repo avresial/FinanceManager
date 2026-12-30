@@ -35,7 +35,7 @@ Reporting-currency totals and the trade holdings endpoint handle missing prices 
 
 ```mermaid
 flowchart TB
-    subgraph Agg["Totals: GetHoldingValuesAsync<br/>(net worth, assets, investment value, paycheck)"]
+    subgraph Agg["Point totals: GetHoldingValuesAsync<br/>(Assets distribution and appreciation)"]
         A1["Open holding"] --> A2{"GetPricePerUnitAsync<br/>(USD fallback allowed)"}
         A2 -->|"> 0"| A3["qty × price"]
         A2 -->|"≤ 0, valuation day before<br/>the listing's first quote"| A4["Remaining cost from the capital series<br/>'Not priced'"]
@@ -117,8 +117,8 @@ The Transactions [value hero read](../../../code/FinanceManager.Application/Dash
 | Situation | Behaviour |
 | --- | --- |
 | Holding bought before any quote exists | Valued at remaining cost, marked "Not priced" |
-| Quote exists but today's FX is not yet published | Omitted from Dashboard/Assets totals; the trade holdings endpoint returns qty × last trade price |
-| No series price for a day after the first quote (for example no FX rate) | That position adds nothing to that day's series value |
+| Quote exists but today's FX is not yet published | Exact point totals omit the holding. The Investments value line can use the prior rate. The trade holdings endpoint returns qty × last trade price |
+| No series price for a day after the first quote (for example no FX rate) | The Investments value chart skips the whole day, even for a mixed portfolio. The Assets total keeps the other holdings and marks the day as not priced |
 | Benchmark listing's prices or the inflation figures start after the first purchase | No benchmark line; the chart says why |
 | Historical FX unknown | A USD fallback amount can enter totals ([R4](../11-risks-and-technical-debt.md)) |
 | Zero-price trade | Quantity change recorded; no principal movement |
