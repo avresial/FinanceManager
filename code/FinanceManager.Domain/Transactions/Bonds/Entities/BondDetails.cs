@@ -21,10 +21,10 @@ public class BondDetails
     public List<BondCalculationMethod> CalculationMethods { get; set; } = [];
     public static Capitalization Capitalization => Capitalization.Annual;
 
-    /// <summary>
-    /// Stands for everything stored about the bond and its rates: the same content always has the same version. A change names
-    /// the version it is based on, so it cannot overwrite one that was made since.
-    /// </summary>
+    /// <summary>Advances with each saved change, including rate changes and Undo.</summary>
+    public long Revision { get; set; }
+
+    /// <summary>Identifies the content and revision the administrator saw.</summary>
     public string Version
     {
         get
@@ -36,6 +36,8 @@ public class BondDetails
             ];
             // With its length before it, no text can look like the end of one part and the start of the next.
             var text = string.Concat(content.Select(part => Convert.ToString(part, CultureInfo.InvariantCulture) ?? string.Empty).Select(part => $"{part.Length}:{part}"));
+            // Preserve versions issued before the migration until the first write.
+            if (Revision != 0) text += ":" + Revision.ToString(CultureInfo.InvariantCulture);
             return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
             // A database column fills up the decimals: 100 and 100.0000 are the same.

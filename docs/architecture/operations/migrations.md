@@ -158,3 +158,9 @@ After they are repaired, the key can be validated with `ALTER TABLE "BondEntries
 ## Monthly missing-price decisions (#1416)
 
 `AddMissingPriceDecisions` adds `ExchangePriceClosures` and `AcceptedPriceDays`. The latter references the listing and its decisions are removed when the listing is deleted. It adds a price-date index for exchange coverage queries. Creating the index reads the existing price table and can block writes during migration. The existing rows and prices stay intact. Rollback drops the index and both tables, discarding saved decisions.
+
+## Bond revisions (#1412)
+
+[AddBondRevision](../../../code/FinanceManager.Api/Migrations/20261230175737_AddBondRevision.cs) adds a required `bigint` column, `Bonds.Revision`, with default zero on PostgreSQL and SQL Server. Existing bonds keep their initial version until their next edit. Apply the migration before replacing the API. Complete the API rollout before resuming bond edits because older writers do not advance the revision. Administrators using an older client should reload it if a save returns a conflict.
+
+Rolling back the API can leave the column in place. Dropping it loses the revision history and can make old requests valid again.
