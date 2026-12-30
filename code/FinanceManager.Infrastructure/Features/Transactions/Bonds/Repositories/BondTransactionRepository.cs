@@ -182,13 +182,16 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
     public Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        return OwnerRunningTotals.After(OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
+        var ledger = OwnerEntries(userId).Select(e => new OwnerRunningTotals.Row
         {
             PartitionId = e.BondDetailsId,
             EntryId = e.EntryId,
             PostingDate = e.PostingDate,
             ValueChange = e.ValueChange
-        }), entryIds, ct);
+        });
+        return context.Database.IsNpgsql()
+            ? PostgreSqlOwnerRunningTotals.After(context, PostgreSqlOwnerRunningTotals.Ledger.Bond, userId, ledger, entryIds, ct)
+            : OwnerRunningTotals.After(ledger, entryIds, ct);
     }
 
     public async Task<bool> HasAnyEntries(int userId, CancellationToken ct = default)
