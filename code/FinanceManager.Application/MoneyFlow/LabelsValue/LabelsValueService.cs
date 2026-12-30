@@ -8,12 +8,13 @@ using FinanceManager.Domain.MoneyFlow.Entities;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Shared;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
+using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;
 
 namespace FinanceManager.Application.MoneyFlow.LabelsValue;
 
 public class LabelsValueService(ICashTransactionReader reader, IFinancialLabelsRepository labels,
-    ICurrencyRepository currencies, MoneyFlowRateCache rateCache) : ILabelsValueService
+    ICurrencyRepository currencies, MoneyFlowRateCache rateCache, ILogger<LabelsValueService> logger) : ILabelsValueService
 {
     public Task<List<LabelSpending>> GetLabelsValue(int userId, Currency currency, DateTime end,
         ISet<string> skippedCurrencies, CancellationToken cancellationToken = default) =>
@@ -61,10 +62,11 @@ public class LabelsValueService(ICashTransactionReader reader, IFinancialLabelsR
         if (entries.Count == 0) yield break;
 
         var byId = await labels.GetLabels(ct).ToDictionaryAsync(x => x.Id, cancellationToken: ct);
-        var sources = await currencies.GetCurrencies(ct).ToDictionaryAsync(x => x.Id, cancellationToken: ct);
+        var sources = await HeldBalanceAmounts.ResolveCurrenciesAsync(entries.Select(x => x.CurrencyId), currencies, logger, ct);
         foreach (var group in entries.GroupBy(x => x.CurrencyId))
         {
-            var source = sources[group.Key];
+            if (!sources.TryGetValue(group.Key, out var source)) continue;
+
             Dictionary<DateTime, decimal>? rates = null;
             foreach (var entry in group)
             {

@@ -5,6 +5,7 @@ using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -34,9 +35,10 @@ public class LabelsValueServiceTests
         var catalog = new Mock<IFinancialLabelsRepository>();
         catalog.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(labels.ToAsyncEnumerable());
         var currencies = new Mock<ICurrencyRepository>();
-        currencies.Setup(x => x.GetCurrencies(It.IsAny<CancellationToken>()))
-            .Returns(new[] { DefaultCurrency.PLN, DefaultCurrency.USD }.ToAsyncEnumerable());
-        _service = new(_ledger, catalog.Object, currencies.Object, new MoneyFlowRateCache(_exchange.Object));
+        currencies.Setup(x => x.GetCurrency(DefaultCurrency.PLN.Id, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.PLN);
+        currencies.Setup(x => x.GetCurrency(DefaultCurrency.USD.Id, It.IsAny<CancellationToken>())).ReturnsAsync(DefaultCurrency.USD);
+        _service = new(_ledger, catalog.Object, currencies.Object, new MoneyFlowRateCache(_exchange.Object),
+            NullLogger<LabelsValueService>.Instance);
     }
 
     [Fact]
@@ -54,6 +56,16 @@ public class LabelsValueServiceTests
         Assert.Equal(["Unlabelled", "Rent"], rows.Select(x => x.Name));
         Assert.Null(rows[0].LabelId);
         Assert.Equal([60m, 50m], rows.Select(x => x.Value));
+    }
+
+    [Fact]
+    public async Task UnknownCurrency_IsLeftOutInsteadOfFailingTheList()
+    {
+        _ledger.Add(999, _start, -70, [1]).Add(0, _start, -50, [1]);
+
+        var row = Assert.Single(await _service.GetLabelsValue(1, DefaultCurrency.PLN, _end, new HashSet<string>(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(50m, row.Value);
     }
 
     [Fact]
