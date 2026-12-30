@@ -31,6 +31,7 @@ public partial class ImportInvestmentTradesComponent : ImportEntriesComponentBas
 
     protected override int MinimumHeaderCount => InvestmentImportMapper.Fields.Count(x => x.Required);
     protected override bool KeepEmptyPreviewColumns => true;
+    protected override bool PreserveQuotedValues => true;
     protected override bool HasMappedPreview => _mappedPreview.Count != 0;
     protected override bool HasUnresolvedConflicts => _status?.Conflicts.Count > 0;
     protected override bool CanSubmitConflicts => HasUnresolvedConflicts && !_isImportingData;

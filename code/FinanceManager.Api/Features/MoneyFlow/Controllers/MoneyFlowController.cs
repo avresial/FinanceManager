@@ -19,13 +19,31 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
 {
     [HttpGet("GetNetWorth/{userId:int}/{currencyId:int}/{date:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(decimal))]
-    public async Task<IActionResult> GetNetWorth(int userId, int currencyId, DateTime date, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await netWorthService.GetNetWorth(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), date)) : Forbid();
+    public async Task<IActionResult> GetNetWorth(int userId, int currencyId, DateTime date, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
+        var point = await netWorthService.GetNetWorthPoint(userId, currency, date);
+        WriteMissingBonds(point.MissingBonds);
+        return Ok(point.Value);
+    }
 
     [HttpGet("GetNetWorth/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(Dictionary<DateTime, decimal>))]
-    public async Task<IActionResult> GetNetWorth(int userId, int currencyId, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await netWorthService.GetNetWorth(userId, await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken), start, end)) : Forbid();
+    public async Task<IActionResult> GetNetWorth(int userId, int currencyId, DateTime start, DateTime end, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await currencyRepository.GetCurrencies(cancellationToken).SingleAsync(x => x.Id == currencyId, cancellationToken);
+        var series = await netWorthService.GetNetWorthSeries(userId, currency, start, end, cancellationToken: cancellationToken);
+        WriteMissingBonds(series.SelectMany(point => point.MissingBonds));
+        return Ok(series.ToDictionary(point => point.DateTime, point => point.Value));
+    }
+
+    private void WriteMissingBonds(IEnumerable<string> missingBonds)
+    {
+        var encoded = string.Join(", ", missingBonds.Distinct().Order(StringComparer.Ordinal).Select(Uri.EscapeDataString));
+        if (encoded.Length > 0) Response.Headers[MoneyFlowHeaders.MissingBonds] = encoded;
+    }
 
     [HttpGet("GetNetWorthSeries/{userId:int}/{currencyId:int}/{start:DateTime}/{end:DateTime}")]
     [ProducesResponseType<List<TimeSeriesModel>>(StatusCodes.Status200OK)]

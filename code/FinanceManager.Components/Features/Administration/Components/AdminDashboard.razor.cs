@@ -47,6 +47,7 @@ public partial class AdminDashboard : ComponentBase
 
     private int? _userCount = default;
     private decimal? _totalTrackedMoney = default;
+    private string? _missingTrackedBonds;
     private int? _newVisitorsToday = default;
     private bool _userCountLoadFailed;
     private bool _totalTrackedMoneyLoadFailed;
@@ -176,7 +177,7 @@ public partial class AdminDashboard : ComponentBase
     {
         _totalTrackedMoneyLoadFailed = false;
         var result = await SnapshotStore.RefreshTotalTrackedMoneyAsync(userId, _totalTrackedMoneyGate,
-            () => AdministrationUsersHttpClient.GetTotalTrackedMoney(),
+            AdministrationUsersHttpClient.GetTrackedMoneySummary,
             onSnapshotPainted: ShowTotalTrackedMoney,
             onRefreshed: ShowTotalTrackedMoney);
         _totalTrackedMoneyLoadFailed = HasNothingToShow(result);
@@ -186,6 +187,7 @@ public partial class AdminDashboard : ComponentBase
     private Task ShowTotalTrackedMoney(AdminTotalTrackedMoneyCardModel model)
     {
         _totalTrackedMoney = model.Amount;
+        _missingTrackedBonds = model.MissingBondNames;
         StateHasChanged();
         return Task.CompletedTask;
     }

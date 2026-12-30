@@ -29,8 +29,8 @@ internal class BondBalanceService(
     public Task<List<TimeSeriesModel>> GetOutflow(int userId, Currency currency, DateTime start, DateTime end) =>
         AggregateByDay(userId, currency, start, end, change => change < 0);
 
-    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null) =>
-        AggregateByDay(userId, currency, start, end, _ => true, skippedCurrencies);
+    public Task<List<TimeSeriesModel>> GetNetCashFlow(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
+        AggregateByDay(userId, currency, start, end, _ => true, skippedCurrencies, cancellationToken);
 
     public async Task<List<TimeSeriesModel>> GetCapital(int userId, Currency currency, DateTime start, DateTime end) =>
         TimeBucketService.Get((await GetDailyCapital(userId, currency, start, end)).Select(x => (x.Key, x.Value)))
@@ -120,42 +120,42 @@ internal class BondBalanceService(
         var valuation = new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end));
 
         List<MoneyFlowAmount> balances = [];
-        List<DateTime> days = [];
+        Dictionary<DateTime, IReadOnlyList<string>> days = [];
         foreach (var (day, positions) in walk.EachDayEnd(start, end))
-        {
-            days.Add(day);
-            HeldBalanceAmounts.AddBonds(balances, day, positions, bondDashboardContext, valuation);
-        }
+            days.Add(day, HeldBalanceAmounts.AddBonds(balances, day, positions, bondDashboardContext, valuation));
 
         // Include explicit zero days so a fully redeemed holding cannot carry into the next bucket.
         var converted = await MoneyFlowConversion.SumByDayAsync(balances, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
-        var prices = days.Select(day => (day, converted.GetValueOrDefault(day)));
-        return TimeBucketService.Get(prices)
-                                 .Select(bucket => new TimeSeriesModel(bucket.Date, bucket.Objects.Last()))
-                                 .ToList();
+        var prices = days.Select(day => (day.Key, (Value: converted.GetValueOrDefault(day.Key), MissingBonds: day.Value)));
+        return TimeBucketService.Get(prices).Select(bucket =>
+        {
+            var closing = bucket.Objects[^1];
+            return new TimeSeriesModel(bucket.Date, closing.Value) { IsPriced = closing.MissingBonds.Count == 0, MissingBonds = closing.MissingBonds };
+        }).ToList();
     }
 
     private async Task<List<TimeSeriesModel>> AggregateByDay(int userId, Currency currency, DateTime start, DateTime end,
-        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies = null)
+        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
-        return await AggregateOwnerByDay(userId, currency, start, end, predicate, skippedCurrencies);
+        return await AggregateOwnerByDay(userId, currency, start, end, predicate, skippedCurrencies, cancellationToken);
     }
 
     // A purchase costs the unit value and a sale pays out what returns book for it, both in the bond's currency. Like the cash
     // leg, each amount is converted at its posting-date rate, so a purchase funded from cash in the same currency nets to zero.
     private async Task<List<TimeSeriesModel>> AggregateOwnerByDay(int userId, Currency currency, DateTime start, DateTime end,
-        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies)
+        Func<decimal, bool> predicate, ISet<string>? skippedCurrencies, CancellationToken cancellationToken)
     {
         if (start.Kind == DateTimeKind.Local) start = start.ToUniversalTime();
         // Sale payouts are priced from the position held when their day opened, so the read starts with the first day.
-        var range = await bondTransactionReader.GetValueRange(userId, DateTime.SpecifyKind(start.Date, DateTimeKind.Utc), end);
+        var range = await bondTransactionReader.GetValueRange(userId, DateTime.SpecifyKind(start.Date, DateTimeKind.Utc), end, cancellationToken);
         var points = range.Points
             .Where(p => p.PostingDate >= start && p.PostingDate.Date <= end.Date && predicate(p.ValueChange))
             .ToList();
         if (points.Count == 0) return [];
 
-        var bondDetails = await bondDashboardContext.LoadReferencedDetailsAsync(points.Select(p => p.PartitionId));
+        var bondDetails = await bondDashboardContext.LoadReferencedDetailsAsync(points.Select(p => p.PartitionId), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var payouts = PooledBondSales.GetPayouts(range, bondDetails, new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(end)));
 
         List<MoneyFlowAmount> flows = [];
@@ -171,7 +171,7 @@ internal class BondBalanceService(
             flows.Add(new MoneyFlowAmount(point.PostingDate.Date, amount, details.Currency));
         }
 
-        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger, skippedCurrencies);
+        var result = await MoneyFlowConversion.SumByDayAsync(flows, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
         if (result.Count == 0) return [];
 
         return TimeBucketService.Get(result.OrderBy(x => x.Key).Select(x => (x.Key, x.Value)))

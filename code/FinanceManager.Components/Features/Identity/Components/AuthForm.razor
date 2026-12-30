@@ -37,6 +37,9 @@
 
     public string? ErrorFor(string field) => _fieldErrors.GetValueOrDefault(field);
 
+    /// <summary>Shows what the server refused. Call it from OnSubmit.</summary>
+    public void ShowFieldErrors(Dictionary<string, string> errors) => _fieldErrors = errors;
+
     public void ClearError(string field)
     {
         if (!_fieldErrors.Remove(field) && !_showError)

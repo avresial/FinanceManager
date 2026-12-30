@@ -23,15 +23,25 @@ public sealed class BondRateSchedule
         _rates = [.. _rates.OrderBy(rate => rate.LastDay)];
     }
 
+    public bool HasReadableRates => _rates.Count > 0;
+
     /// <summary>False when no rate can ever apply, because there is none or each has an unsupported date operator.</summary>
     public bool HasRates => _rates.Count > 0 || _hasUnreadableDate;
 
     /// <summary>The rate on <paramref name="day"/>, or null after the last one.</summary>
     /// <exception cref="FormatException">No readable rate applies, but one with an unreadable date might.</exception>
-    public BondCalculationMethod? GetRate(DateOnly day)
+    public BondCalculationMethod? GetRate(DateOnly day) => GetRate(day, out _);
+
+    internal BondCalculationMethod? GetRate(DateOnly day, out DateOnly lastApplicableDay)
     {
         foreach (var (lastDay, rate) in _rates)
-            if (day <= lastDay) return rate;
+        {
+            if (day > lastDay) continue;
+            lastApplicableDay = lastDay;
+            return rate;
+        }
+
+        lastApplicableDay = default;
 
         return _hasUnreadableDate ? throw new FormatException("A calculation method of the bond has a date that cannot be read.") : null;
     }

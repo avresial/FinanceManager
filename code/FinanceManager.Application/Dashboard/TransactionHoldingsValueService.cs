@@ -72,7 +72,19 @@ public sealed class TransactionHoldingsValueService(
             var ids = bonds.ToHashSet();
             var value = await valueService.GetDailyValue(userId, start, end, ids);
             var invested = await capitalService.GetDailyCapital(userId, await GetCurrencyAsync(bonds.Key, ct), start, end, ids);
-            AddSeries(series, bonds.Key, HoldingsValueTimeline.Build(ToSeries(value), invested, null, chartEnd));
+            var points = HoldingsValueTimeline.Build(ToSeries(value), invested, null, chartEnd);
+            if (points.Count == 0) continue;
+
+            var unpricedDays = value.Where(point => point.Value == 0m && point.MissingBonds.Count > 0)
+                .Select(point => point.DateTime.Date).ToHashSet();
+            // The final point can be carried from the last valuation date to the chart end.
+            var lastValuationDay = value.Count == 0 ? end.Date : value[^1].DateTime.Date;
+            var missingNames = value.SelectMany(point => point.MissingBonds).Distinct().Order(StringComparer.Ordinal).ToList();
+            series.Add(new(bonds.Key, [.. points.Select(point => unpricedDays.Contains(point.Date.Date > lastValuationDay ? lastValuationDay : point.Date.Date)
+                ? point with { Value = null } : point)])
+            {
+                MissingBondNames = missingNames.Count > 0 ? string.Join(", ", missingNames) : null,
+            });
         }
         return new(WithClosedCurrencies(groups, held.Select(bonds => bonds.Key)), series, null);
     }
@@ -169,5 +181,6 @@ public sealed class TransactionHoldingsValueService(
         series.GroupBy(point => point.DateTime).ToDictionary(group => group.Key, group => group.Last().Value);
 
     private static AssetAppreciationGroupDto ToDto(AssetAppreciationGroup group) => new(group.Currency, group.CapitalValue, group.CurrentValue,
-        group.ValuedPositions, group.UnavailablePositions, group.UnpricedPositions);
+        group.ValuedPositions, group.UnavailablePositions, group.UnpricedPositions)
+    { MissingBondNames = group.MissingBondNames };
 }

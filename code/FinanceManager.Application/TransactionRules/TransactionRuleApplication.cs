@@ -13,6 +13,9 @@ public sealed class TransactionRuleApplication(
     IReadOnlyCollection<TransactionRule> rules,
     IReadOnlyCollection<FinancialLabel> availableLabels)
 {
+    private readonly Lazy<Dictionary<string, FinancialLabel>> _availableByName =
+        new(() => FinancialLabelNames.ByName(availableLabels));
+
     /// <summary>False when no entry can change, so there is no reason to read any.</summary>
     public bool HasEnabledRules => rules.Any(rule => rule.IsEnabled);
 
@@ -23,7 +26,7 @@ public sealed class TransactionRuleApplication(
         var result = TransactionRuleEngine.Run(rules, facts);
         if (!result.HasChanges) return false;
 
-        var availableByName = FinancialLabelNames.ByName(availableLabels);
+        var availableByName = _availableByName.Value;
         // Attached labels can have the same name (Food and FOOD), so each final name claims
         // an unused attached label, preferring an exact-case match, before falling back to
         // the user's available labels. This keeps both IDs when rules leave labels unchanged.
