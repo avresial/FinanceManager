@@ -237,6 +237,27 @@ public sealed class TransactionRuleServiceTests
         _cash.Verify(x => x.GetHistory(It.IsAny<int>(), It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyToEntry_WithoutEnabledRules_SkipsLabelsAndPreservesEntry(bool hasDisabledRule)
+    {
+        if (hasDisabledRule)
+            SetupSingleRule("""[{"type":"SetLabels","labels":["Bills"],"replaceExisting":true}]""", isEnabled: false);
+        else
+            _repository.Setup(x => x.GetByUserId(7, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var entry = EntryWithCaseVariantLabels();
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.False(await _service.ApplyToEntryAsync(7, entry, token));
+
+        Assert.Equal("Shop", entry.Description);
+        Assert.Equal([7, 8], entry.Labels.Select(label => label.Id));
+        _repository.Verify(x => x.GetByUserId(7, token), Times.Once);
+        _labels.Verify(x => x.GetLabels(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task ApplyToEntry_ResolvesKnownLabelsAndUpdatesTheEntry()
     {
@@ -264,6 +285,7 @@ public sealed class TransactionRuleServiceTests
         Assert.Single(entry.Labels);
         Assert.Equal("Bills", entry.Labels.Single().Name);
         Assert.Equal(1, entry.Labels.Single().Id);
+        _labels.Verify(x => x.GetLabels(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -316,9 +338,10 @@ public sealed class TransactionRuleServiceTests
     }
 
     [Fact]
-    public async Task LoadApplication_LabelRenamedWhileTheRulesAreRead_ReadsTheRulesAgain()
+    public async Task LoadApplication_LabelRenamedBeforeTheCatalogRead_RetriesWithUpdatedActions()
     {
         var name = "Bills";
+        var ruleId = Guid.NewGuid();
         _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>()))
             .Returns(() => new[] { new FinancialLabel { Id = 1, Name = name } }.ToAsyncEnumerable());
         var reads = 0;
@@ -329,13 +352,13 @@ public sealed class TransactionRuleServiceTests
                 var actionsJson = $$"""[{"type":"SetLabels","labels":["{{name}}"]}]""";
                 reads++;
                 name = "Utilities";
-                return [new TransactionRuleDefinition { UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
+                return [new TransactionRuleDefinition { Id = ruleId, UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
             });
         var entry = new CashEntry(3, DateTime.UtcNow, -20m) { Description = "Shop" };
 
         Assert.True(await _service.ApplyToEntryAsync(7, entry, TestContext.Current.CancellationToken));
         Assert.Equal("Utilities", Assert.Single(entry.Labels).Name);
-        Assert.Equal(2, reads);
+        Assert.Equal(3, reads);
     }
 
     private void SetupSingleRule(string actionsJson, bool isEnabled = true) =>
