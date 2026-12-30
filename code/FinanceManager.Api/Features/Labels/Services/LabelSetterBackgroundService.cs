@@ -127,7 +127,7 @@ public sealed class LabelSetterBackgroundService(
                     request.EntryIds.Count,
                     batches.Count);
 
-                await financialAlertService.EvaluateAlertsAsync(request.UserId, CancellationToken.None);
+                await financialAlertService.CheckAfterWriteAsync(request.UserId, CancellationToken.None);
             }
             catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
             {

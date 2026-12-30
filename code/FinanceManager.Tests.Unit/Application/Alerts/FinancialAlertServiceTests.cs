@@ -374,21 +374,29 @@ public class FinancialAlertServiceTests
                 return Task.FromCanceled<IReadOnlyList<CashLogEntry>>(request.Token);
             });
 
-        Assert.Empty(await _service.EvaluateAlertsAsync(1, request.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.EvaluateAlertsAsync(1, request.Token));
         _evaluatorMock.VerifyNoOtherCalls();
         _alertRepositoryMock.Verify(r => r.TrySaveTriggerState(It.IsAny<FinancialAlert>(),
             It.IsAny<AlertTriggerState>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
-    public async Task EvaluateAlertsAsync_FailureIsolation_CatchesExceptionAndReturnsEmptyWithoutCrashing()
+    public async Task PostCommitCheck_PreservesCancellation()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(1, ct)).ThrowsAsync(new OperationCanceledException(ct));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.CheckAfterWriteAsync(1, ct));
+    }
+
+    [Fact]
+    public async Task EvaluateAlertsAsync_ReportsFailureExceptForPostCommitChecks()
     {
         _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(1, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("DB connection error"));
 
-        var results = await _service.EvaluateAlertsAsync(1, TestContext.Current.CancellationToken);
-
-        Assert.Empty(results);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.EvaluateAlertsAsync(1, TestContext.Current.CancellationToken));
+        await _service.CheckAfterWriteAsync(1, TestContext.Current.CancellationToken);
     }
 
     [Fact]

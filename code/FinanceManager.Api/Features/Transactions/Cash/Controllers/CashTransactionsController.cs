@@ -83,7 +83,7 @@ public class CashTransactionsController(
         if (!await entryRepository.Add(entry, cancellationToken)) return BadRequest("Cannot add this entry.");
 
         await QueueLabeling(ownerId, entry, cancellationToken);
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entry.EntryId, currency.ShortName, cancellationToken);
     }
 
@@ -121,7 +121,7 @@ public class CashTransactionsController(
 
         if (!await entryRepository.UpdateByOwner(ownerId, entry, cancellationToken)) return NotFound();
 
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return await Persisted(ownerId, entryId, currencyCode: null, cancellationToken);
     }
 
@@ -133,7 +133,7 @@ public class CashTransactionsController(
         if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var ownerId)) return Forbid();
         if (!await entryRepository.DeleteByOwner(ownerId, entryId, cancellationToken)) return NotFound();
 
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 
@@ -340,7 +340,7 @@ public class CashTransactionsController(
                 // Alerts are a side effect: a failure here must not replace the response the decisions earned.
                 try
                 {
-                    await financialAlertService.EvaluateAlertsAsync(userId, CancellationToken.None);
+                    await financialAlertService.CheckAfterWriteAsync(userId, CancellationToken.None);
                 }
                 catch (Exception ex)
                 {

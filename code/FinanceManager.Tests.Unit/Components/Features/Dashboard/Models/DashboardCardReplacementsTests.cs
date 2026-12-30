@@ -52,5 +52,27 @@ public class DashboardCardReplacementsTests
         Assert.Equal(DashboardCardWidth.Third, snapshot.CardWidths[_attribution]);
     }
 
+    [Theory]
+    [InlineData("insights", "financial-alerts", DashboardCardWidth.Third)]
+    [InlineData("financial-alerts", "insights", DashboardCardWidth.Half)]
+    public void WorthALook_ReplacesBothOnceAtFirstPositionWithFirstWidth(string first, string second, DashboardCardWidth expected)
+    {
+        var snapshot = new DashboardCardVisibilitySnapshot
+        {
+            CardOrder = ["labels", first, "expenses", second],
+            HiddenCardIds = [first],
+            CardWidths = new() { ["insights"] = DashboardCardWidth.Third, ["financial-alerts"] = DashboardCardWidth.Half },
+        };
+        DashboardCardReplacements.Apply(snapshot);
+        DashboardCardReplacements.Apply(snapshot);
+
+        Assert.Equal(["labels", DashboardCards.WorthALook, "expenses"], snapshot.CardOrder);
+        Assert.Empty(snapshot.HiddenCardIds);
+        Assert.Equal(expected, Assert.Single(snapshot.CardWidths).Value);
+        snapshot.HiddenCardIds = [first, second];
+        DashboardCardReplacements.Apply(snapshot);
+        Assert.Equal([DashboardCards.WorthALook], snapshot.HiddenCardIds);
+    }
+
     private static List<string> Ids(string ids) => [.. ids.Split(',', StringSplitOptions.RemoveEmptyEntries)];
 }
