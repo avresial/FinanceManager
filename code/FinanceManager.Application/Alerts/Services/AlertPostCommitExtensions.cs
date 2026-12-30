@@ -9,9 +9,9 @@ public static class AlertPostCommitExtensions
         {
             await service.EvaluateAlertsAsync(userId, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
-            // Best effort only after a successful write.
+            // Best effort only after a successful write. A timeout inside the check also surfaces as a cancellation nobody asked for.
         }
     }
 }

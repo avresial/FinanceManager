@@ -147,7 +147,7 @@ public sealed class InvestmentImportJobs(
         {
             await services.GetRequiredService<IFinancialAlertService>().EvaluateAlertsAsync(owner, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Investment import committed for {OwnerId}, but alert evaluation failed", owner);
         }

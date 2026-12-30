@@ -381,12 +381,12 @@ public class FinancialAlertServiceTests
     }
 
     [Fact]
-    public async Task PostCommitCheck_PreservesCancellation()
+    public async Task PostCommitCheck_PreservesRequestedCancellationButNotATimeout()
     {
-        var ct = TestContext.Current.CancellationToken;
-        _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(1, ct)).ThrowsAsync(new OperationCanceledException(ct));
+        _alertRepositoryMock.Setup(r => r.GetAlertsByUserId(1, It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException("timeout"));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.CheckAfterWriteAsync(1, ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _service.CheckAfterWriteAsync(1, new CancellationToken(true)));
+        await _service.CheckAfterWriteAsync(1, TestContext.Current.CancellationToken);
     }
 
     [Fact]
