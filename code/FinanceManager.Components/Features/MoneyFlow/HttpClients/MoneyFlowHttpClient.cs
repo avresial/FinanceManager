@@ -69,6 +69,11 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         return result ?? throw new JsonException("The expense-distribution response body was null.");
     }
 
+    public async Task<MonthlyInvesting> GetMonthlyInvesting(int userId, int currencyId, CancellationToken cancellationToken) =>
+        await httpClient.GetFromJsonAsync<MonthlyInvesting>(
+            $"api/MoneyFlow/GetMonthlyInvesting?userId={userId}&currencyId={currencyId}", cancellationToken)
+        ?? throw new JsonException("The monthly investing response body was null.");
+
     public async IAsyncEnumerable<InvestmentRate> GetInvestmentRate(int userId, Currency currency, DateTime start, DateTime end)
     {
         var results = await httpClient.GetFromJsonAsync<List<InvestmentRate>>($"{httpClient.BaseAddress}api/MoneyFlow/GetInvestmentRate?userId={userId}&currencyId={currency.Id}&start={start:O}&end={end:O}");

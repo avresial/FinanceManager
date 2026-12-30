@@ -1,4 +1,5 @@
 using FinanceManager.Api.Shared.Helpers;
+using FinanceManager.Application.MoneyFlow.InvestmentRate;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Repositories;
@@ -125,6 +126,17 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(NameValueResult))]
     public async Task<IActionResult> GetLabelsValue([FromQuery] int userId, [FromQuery] DateTime start, [FromQuery] DateTime end, [FromQuery] long? step = null, CancellationToken cancellationToken = default) =>
         ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await labelsValueService.GetLabelsValue(userId, start, end)) : Forbid();
+
+    [HttpGet("GetMonthlyInvesting")]
+    [ProducesResponseType<MonthlyInvesting>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMonthlyInvesting(int userId, int currencyId,
+        [FromServices] MonthlyInvestingService service, CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
+        if (currency is null) return NotFound();
+        return Ok(await service.GetAsync(userId, currency, DateTime.UtcNow, cancellationToken));
+    }
 
     [HttpGet("GetInvestmentRate")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(List<InvestmentRate>))]

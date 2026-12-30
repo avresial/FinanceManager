@@ -1,0 +1,120 @@
+.investing {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 12px 16px 14px;
+    container-type: inline-size;
+    font-variant-numeric: tabular-nums;
+    color: var(--mud-palette-text-primary);
+}
+
+.investing ::deep h2 {
+    font-size: 1.125rem;
+    font-weight: 500;
+    line-height: 1.5;
+}
+
+.summary, .detail {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 4px;
+    flex-wrap: wrap;
+    font-size: clamp(11px, 3.8cqi, 14px);
+    color: var(--mud-palette-text-secondary);
+}
+
+.summary b {
+    font-size: clamp(21px, 8cqi, 32px);
+    font-weight: 500;
+    letter-spacing: -.025em;
+    color: var(--mud-palette-text-primary);
+}
+
+.detail, .note {
+    font-size: .75rem;
+    line-height: 20px;
+}
+
+.detail {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+}
+
+.detail span:first-child, .note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.message {
+    margin: auto;
+    text-align: center;
+    color: var(--mud-palette-text-secondary);
+}
+
+.chart {
+    position: relative;
+    display: flex;
+    flex: 1;
+    margin: 24px -1% 42px;
+}
+
+.chart::before {
+    content: "";
+    position: absolute;
+    top: var(--zero);
+    width: 100%;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.month {
+    position: relative;
+    width: calc(100% / 12);
+    color: inherit;
+    font-size: clamp(9px, 3cqi, 12px);
+    cursor: pointer;
+}
+
+.bar {
+    position: absolute;
+    bottom: calc(100% - var(--zero));
+    left: 10%;
+    width: 80%;
+    background: #ffa000;
+    border-radius: 4px 4px 0 0;
+}
+
+.bar span, .tick {
+    position: absolute;
+    bottom: calc(100% + 3px);
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+.sale {
+    top: var(--zero);
+    bottom: auto;
+    background: var(--mud-palette-text-secondary);
+    border-radius: 0 0 4px 4px;
+}
+
+.sale span {
+    top: calc(100% + 3px);
+    bottom: auto;
+}
+
+.tick {
+    top: calc(100% + 22px);
+    bottom: auto;
+    width: 100%;
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+}
+
+.month[aria-pressed=true] .tick, .month:hover .tick, .month:focus-visible .tick {
+    color: var(--mud-palette-text-primary);
+    text-decoration: underline 2px #ffa000;
+    text-underline-offset: 3px;
+}

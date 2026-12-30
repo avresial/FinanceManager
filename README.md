@@ -68,7 +68,7 @@ New users start from a welcome page that offers to add a first transaction or im
 
 ### Assets and liabilities
 - **What you earned** — the gain or loss of each investment and bond, split into prices and interest, exchange rates and trading fees, with the return for the chosen dates
-- **Investment paycheck and investment rate** — what the portfolio could pay you monthly and how much of your salary you invest
+- **Investment paycheck and monthly investing** — what the portfolio could pay you monthly and how much you invested after sales
 - **Asset diversification** — a 0–100 score across asset classes and holdings
 - **ETF fee drag** — annual expense-ratio cost projected over 10, 20 and 30 years
 - **Liabilities** — debt over time and by currency
