@@ -44,7 +44,7 @@ public class NetWorthServiceTests
         var date = DateTime.UtcNow;
         _cash.Add(0, date.AddDays(-3), 100m).Add(0, date.AddDays(-1), 40m).Add(2, date.AddDays(-1), -30m).Add(0, date.AddDays(1), 999m);
 
-        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, date.Date, date.Date))
+        _exchange.Setup(x => x.GetExchangeRateAsync(_eur, DefaultCurrency.PLN, date.Date.AddDays(-7), date.Date))
             .ReturnsAsync([(date.Date, 4m)]);
 
         Assert.Equal(20m, await NewService().GetNetWorth(1, DefaultCurrency.PLN, date));

@@ -14,6 +14,8 @@ using FinanceManager.Domain.Labels.Entities;
 using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.MoneyFlow.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using FinanceManager.Domain.Shared;
+using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
@@ -130,6 +132,70 @@ public class InvestmentValuationServiceTests
 
         Assert.Equal((200m, 200m, 1), (estimate.CostBasis, estimate.CurrentValue, estimate.UnpricedInstrumentsCount));
         Assert.Equal((200m, 225m, 0), (market.CostBasis, market.CurrentValue, market.UnpricedInstrumentsCount));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AssetsChart_OmitsIncompleteCloseEvenWithAnotherPricedHolding(bool mixed)
+    {
+        var start = new DateTime(2024, 6, 12);
+        var end = start.AddDays(1);
+        var purchase = DateOnly.FromDateTime(start);
+        SetupTransactions(Tx(10, InvestmentTransactionType.Buy, 2m, purchase),
+            Tx(20, InvestmentTransactionType.Buy, mixed ? 1m : 0m, purchase));
+        SetupPrices(10, new() { [start] = 50m });
+        SetupPrices(20, new() { [start] = 30m, [end] = 30m });
+        var quotes = new Mock<IPriceQuoteRepository>();
+        quotes.Setup(q => q.GetFirstQuoteTimes(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<long, DateTimeOffset> { [10] = new(start, TimeSpan.Zero) });
+        var valuation = new InvestmentValuationService(_transactionRepository.Object, _priceProvider.Object, CreateCapitalSut(),
+            quotes.Object, new MoneyFlowRateCache(_currencyExchangeService.Object), NullLogger<InvestmentValuationService>.Instance);
+        var chart = await valuation.GetUserValueSeriesAsync(_userId, _usd, start, end, TestContext.Current.CancellationToken);
+
+        Assert.Equal(mixed ? 130m : 100m, Assert.Single(chart).Value);
+        Assert.True(chart.ContainsKey(start));
+
+        // The Assets total keeps what could be valued and says the day is incomplete.
+        var assets = await new AssetsServiceInvestment(valuation, _transactionRepository.Object, CreateCapitalSut(), Mock.Of<IDividendPaymentRepository>())
+            .GetAssetsTimeSeries(_userId, _usd, start, end);
+        Assert.Equal([(start, mixed ? 130m : 100m, true), (end, mixed ? 30m : 0m, false)], assets.Select(p => (p.DateTime, p.Value, p.IsPriced)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SingleDayNetWorth_UsesPriorRateForForeignCashBondsAndInvestments(bool published)
+    {
+        var day = new DateTime(2024, 6, 12);
+        var previous = day.AddDays(-1);
+        SetupTransactions(Tx(10, InvestmentTransactionType.Buy, 2m, DateOnly.FromDateTime(previous)));
+        _priceProvider.Setup(x => x.GetNativePriceSeriesAsync(10, It.IsAny<DateTime>(), day, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<DateTime, PriceQuote> { [day] = new() { Currency = "USD", Price = 50m } });
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), DefaultCurrency.PLN, It.IsAny<DateTime>(), day))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime _) =>
+                published && from == day.AddDays(-7) ? [(previous, 4m)] : []);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), DefaultCurrency.PLN, It.IsAny<DateTime>(), day, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime _, CancellationToken _) =>
+                published && from == day.AddDays(-7) ? [(previous, 4m)] : []);
+        var details = new Mock<IBondDetailsRepository>();
+        details.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new BondDetails("Bond", "Issuer", new(2023, 1, 1), new(2030, 1, 1),
+                [new BondCalculationMethod { DateOperator = DateOperator.UntilDate, DateValue = "2030-01-01", Rate = 0m }],
+                _usd, BondType.InflationBond, 10m) { Id = 1 }]);
+        var cash = new InMemoryOwnerLedger().Add(_usd.Id, previous, 5m).Add(DefaultCurrency.PLN.Id, previous, 7m);
+        var bonds = new InMemoryOwnerLedger().Add(1, previous, 3m);
+        var service = new NetWorthService(cash, bonds, new BondDashboardContext(details.Object), CreateSut(),
+            CurrencyBalanceServiceTests.CreateCurrencyRepository(_usd, DefaultCurrency.PLN),
+            new MoneyFlowRateCache(_currencyExchangeService.Object), NullLogger<NetWorthService>.Instance);
+        HashSet<string> skipped = [];
+
+        var point = await service.GetNetWorthPoint(_userId, DefaultCurrency.PLN, day);
+        var series = await service.GetNetWorthSeries(_userId, DefaultCurrency.PLN, day, day, skipped, TestContext.Current.CancellationToken);
+
+        Assert.Equal(published ? 547m : 7m, point.Value);
+        Assert.Equal(point.Value, Assert.Single(series).Value);
+        Assert.Equal(published ? [] : new[] { "USD" }, skipped);
     }
 
     [Fact]
