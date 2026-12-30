@@ -1,3 +1,4 @@
+using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 
@@ -6,6 +7,22 @@ namespace FinanceManager.Application.Dashboard;
 /// <summary>Shares the cash projections consumed sequentially by one overview composition.</summary>
 internal sealed class DashboardCashReads
 {
+    private (ICashTransactionReader Reader, int UserId, DateTime Start, DateTime End) _outflowKey;
+    private IReadOnlyList<LabeledCashEntry>? _outflows;
+
+    internal async Task<IReadOnlyList<LabeledCashEntry>> GetOutflows(
+        ICashTransactionReader reader, int userId, DateTime start, DateTime end, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (_outflows is not null && _outflowKey.Reader == reader && _outflowKey.UserId == userId
+            && _outflowKey.End.ToBinary() == end.ToBinary() && _outflowKey.Start.Kind == start.Kind && _outflowKey.Start <= start)
+            return _outflowKey.Start == start ? _outflows : [.. _outflows.Where(x => x.PostingDate >= start)];
+
+        _outflows = await reader.GetLabeledEntries(userId, start, end, endInclusive: true, outflowsOnly: true, ct: ct);
+        _outflowKey = (reader, userId, start, end);
+        return _outflows;
+    }
+
     private (ICashTransactionReader Reader, int UserId, long Start, long End) _rangeKey;
     private OwnerLedgerRange? _range;
     private (ICashTransactionReader Reader, int UserId, long AsOf) _positionsKey;

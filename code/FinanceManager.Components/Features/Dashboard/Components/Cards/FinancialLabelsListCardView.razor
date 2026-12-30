@@ -1,120 +1,64 @@
-@using FinanceManager.Domain.MoneyFlow.Entities
+@using FinanceManager.Components.Shared.Helpers
 
 <MudCard Outlined Class="rounded-lg d-flex flex-column fm-labels-card" Style="@($"height:{Height};")">
     <CardHeader Title="Money by label"
-                InfoText="Your money grouped by label for the selected period, split into income and spending."
+                InfoText="Spending since the start of the month, excluding investments. Payments are split equally across their labels. Choose a label to see its payments."
                 InfoAriaLabel="About money by label card"
-                Subtitle="@($"Net · {PeriodLabel}")">
+                Subtitle="@PeriodLabel">
         <KeyFigure>
-            @if (!IsLoading && !HasError && Data.Any())
+            @if (!IsLoading && !HasError && _total > 0)
             {
-                @Fmt(_net, true)
+                @MoneyFormatter.Format(_total, CurrencyShortName)
             }
         </KeyFigure>
     </CardHeader>
-
-    <ScrollFadeArea Class="mud-card-content flex-grow-1 overflow-y-auto py-0 px-2" Style="min-height:0;">
+    @if (!IsLoading && !HasError && SkippedCurrencies.Count > 0)
+    {
+        <div class="px-4 mud-typography-caption" data-testid="skipped-currencies">Skipped @string.Join(", ", SkippedCurrencies) · No exchange rate</div>
+    }
+    @if (!IsLoading && !HasError && _total > 0)
+    {
+        <div class="fm-label-headline text-truncate" title="@Headline">@Headline</div>
+    }
+    <ScrollFadeArea Class="mud-card-content flex-grow-1 overflow-y-auto py-0 px-1" Style="min-height:0;">
         @if (IsLoading)
         {
-            <MudList T="string" Dense ReadOnly DisablePadding Class="pt-2">
-                @for (var i = 0; i < 6; i++)
+            <div role="status" aria-label="Loading spending by label" class="px-3">
+                @for (var i = 0; i < 5; i++)
                 {
-                    <MudListItem Class="py-1">
-                        <div class="d-flex align-center fm-row">
-                            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Width="34px" Height="34px" Class="rounded" />
-                            <div class="flex-grow-1" style="min-width:0;">
-                                <div class="d-flex justify-space-between align-center gap-2">
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="40%" />
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="22%" />
-                                </div>
-                                <div class="d-flex justify-space-between align-center gap-3 mt-1">
-                                    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="6px" Width="65%" Class="rounded" />
-                                    <MudSkeleton SkeletonType="SkeletonType.Text" Width="15%" />
-                                </div>
-                            </div>
-                        </div>
-                    </MudListItem>
+                    <MudSkeleton Height="44px" />
                 }
-            </MudList>
+            </div>
         }
         else if (HasError)
         {
-            <div class="fm-state">
-                <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Color="Color.Error" Size="Size.Large" />
-                <MudText Typo="Typo.subtitle1" Class="mt-2">Couldn't load labels</MudText>
-                <MudText Typo="Typo.body2" Class="fm-muted" Align="Align.Center">
-                    Something went wrong fetching this period's breakdown.
-                </MudText>
-                <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh"
-                           Class="mt-2" OnClick="OnRetry">Try again</MudButton>
+            <div class="fm-state" role="alert">
+                <MudIcon Icon="@Icons.Material.Filled.WarningAmber" Color="Color.Error" />
+                <span>Couldn’t load spending by label</span>
+                <MudButton Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" OnClick="OnRetry">Try again</MudButton>
             </div>
         }
-        else if (Data.Any())
+        else if (_total > 0)
         {
-            <MudList T="NameValueResult" Dense ReadOnly DisablePadding>
-                @if (_income.Any())
+            <ol>
+                @foreach (var label in _rows)
                 {
-                    <MudListSubheader Class="d-flex justify-space-between align-center fm-subheader px-3">
-                        <MudText Typo="Typo.overline" Class="fm-muted fm-tight fm-caps">Income</MudText>
-                        <MudText Typo="Typo.caption" Class="fm-amount fm-muted">@Fmt(_totalIn, true)</MudText>
-                    </MudListSubheader>
-                    @foreach (var label in _income)
-                    {
-                        @LabelRow(label, _maxIn, _totalIn, true)
-                    }
+                    <li>
+                        <button type="button" class="fm-label-row" @onclick="() => OpenPayments(label)" aria-haspopup="dialog">
+                            <span class="text-truncate" title="@label.Name">@label.Name</span>
+                            <span class="fm-label-track" aria-hidden="true"><span style="@BarWidth(label)"></span></span>
+                            <span class="fm-label-value">@MoneyFormatter.Format(label.Value, CurrencyShortName)</span>
+                        </button>
+                    </li>
                 }
-
-                @if (_spending.Any())
-                {
-                    <MudListSubheader Class="d-flex justify-space-between align-center fm-subheader px-3">
-                        <MudText Typo="Typo.overline" Class="fm-muted fm-tight fm-caps">Spending</MudText>
-                        <MudText Typo="Typo.caption" Class="fm-amount fm-muted">@Fmt(-_totalOut)</MudText>
-                    </MudListSubheader>
-                    @foreach (var label in _spending)
-                    {
-                        @LabelRow(label, _maxOut, _totalOut, false)
-                    }
-                }
-            </MudList>
+            </ol>
         }
         else
         {
             <div class="fm-state">
-                <div class="fm-state-icon">
-                    <MudIcon Icon="@Icons.Material.Filled.Inbox" Color="Color.Default" Size="Size.Large" />
-                </div>
-                <MudText Typo="Typo.subtitle1" Class="mt-2">No data</MudText>
-                <MudText Typo="Typo.body2" Class="fm-muted" Align="Align.Center">
-                    No labelled activity in this period. Try a wider date range.
-                </MudText>
+                <MudIcon Icon="@Icons.Material.Filled.Inbox" Size="Size.Large" />
+                <span>@(SkippedCurrencies.Count > 0 ? "No spending could be converted" : "No spending this month")</span>
             </div>
         }
     </ScrollFadeArea>
 </MudCard>
-
-@code {
-    private RenderFragment LabelRow(NameValueResult label, decimal groupMax, decimal groupTotal, bool isIncome)
-    {
-        return @<MudListItem T="NameValueResult" Class="fm-list-item">
-            <div class="d-flex align-center fm-row">
-                <MudAvatar Rounded Size="Size.Medium" Class="@($"fm-chip {(isIncome ? "fm-tint-pos" : "fm-tint-neg")}")">
-                    <MudIcon Icon="@GetCategoryIcon(label.Name)" Size="Size.Small" />
-                </MudAvatar>
-                <div class="flex-grow-1" style="min-width:0;">
-                    <div class="d-flex justify-space-between align-baseline gap-2">
-                        <MudText Typo="Typo.body2" Class="fm-name text-truncate">@label.Name</MudText>
-                        <MudText Typo="Typo.body2" Class="@($"fm-amount {(isIncome ? "fm-pos" : "fm-neg")}")">@Fmt(label.Value, true)</MudText>
-                    </div>
-                    <div class="d-flex align-center gap-3 mt-1">
-                        <MudProgressLinear Rounded Value="@BarPercentage(label.Value, groupMax)"
-                                           Class="@($"flex-grow-1 {(isIncome ? "fm-bar-pos" : "fm-bar-neg")}")"
-                                           Style="height:6px;" />
-                        <MudText Typo="Typo.caption" Class="fm-share fm-muted">
-                            @SharePercentage(label.Value, groupTotal)% of @(isIncome ? "income" : "spending")
-                        </MudText>
-                    </div>
-                </div>
-            </div>
-        </MudListItem>;
-    }
-}

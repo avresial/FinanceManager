@@ -1,6 +1,7 @@
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.MoneyFlow.InvestmentRate;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Identity.Services;
@@ -123,9 +124,36 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
     }
 
     [HttpGet("GetLabelsValue")]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(NameValueResult))]
-    public async Task<IActionResult> GetLabelsValue([FromQuery] int userId, [FromQuery] DateTime start, [FromQuery] DateTime end, [FromQuery] long? step = null, CancellationToken cancellationToken = default) =>
-        ApiAuthenticationHelper.IsAuthenticatedUser(User, userId) ? Ok(await labelsValueService.GetLabelsValue(userId, start, end)) : Forbid();
+    [ProducesResponseType<List<LabelSpending>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLabelsValue([FromServices] IUserRepository users, int userId, DateTime end,
+        int? currencyId = null, CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await LabelCurrency(users, userId, currencyId, cancellationToken);
+        if (currency is null) return BadRequest();
+        HashSet<string> skipped = new(StringComparer.OrdinalIgnoreCase);
+        var rows = await labelsValueService.GetLabelsValue(userId, currency, end, skipped, cancellationToken);
+        WriteSkippedCurrencies(skipped);
+        return Ok(rows);
+    }
+
+    [HttpGet("GetLabelPayments")]
+    [ProducesResponseType<List<LabelPayment>>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetLabelPayments(int userId, DateTime end, int currencyId, int? labelId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
+        if (currency is null) return BadRequest();
+        return Ok(await labelsValueService.GetLabelPayments(userId, currency, end, labelId, cancellationToken));
+    }
+
+    private async Task<Currency?> LabelCurrency(IUserRepository users, int userId, int? currencyId, CancellationToken ct)
+    {
+        if (currencyId is int id) return await currencyRepository.GetCurrency(id, ct);
+        var user = await users.GetUser(userId);
+        return user is null ? DefaultCurrency.PLN : await currencyRepository.GetCurrency(user.PreferredCurrencyId, ct) ?? DefaultCurrency.PLN;
+    }
 
     [HttpGet("GetMonthlyInvesting")]
     [ProducesResponseType<MonthlyInvesting>(StatusCodes.Status200OK)]

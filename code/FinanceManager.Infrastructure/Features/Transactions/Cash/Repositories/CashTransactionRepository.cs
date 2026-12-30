@@ -290,7 +290,7 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
 
         var labelLinks = await LabelLinks(entries).Select(x => new { x.EntryId, x.LabelId }).ToListAsync(ct);
         var labelIdsByEntry = labelLinks.GroupBy(x => x.EntryId).ToDictionary(g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(x => x.LabelId)]);
-        return [.. rows.Select(r => new LabeledCashEntry(r.CurrencyId, r.PostingDate, r.ValueChange, labelIdsByEntry.GetValueOrDefault(r.EntryId) ?? []))];
+        return [.. rows.Select(r => new LabeledCashEntry(r.CurrencyId, r.PostingDate, r.ValueChange, labelIdsByEntry.GetValueOrDefault(r.EntryId) ?? [], r.EntryId))];
     }
 
     public async Task<IReadOnlyList<RecurringCashCandidate>> GetRecurringCandidates(int userId, DateTime startInclusive, DateTime endExclusive, CancellationToken ct = default)

@@ -5,17 +5,28 @@ using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Domain.Shared;
 using Microsoft.AspNetCore.Components;
 
 namespace FinanceManager.Components.Features.Dashboard.Components.Cards;
 
-public partial class FinancialLabelsListCard
+public partial class FinancialLabelsListCard : IDisposable
 {
+    private readonly CancellationTokenSource _lifetime = new();
+
+    public void Dispose()
+    {
+        _gate.Claim();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
     private readonly RefreshVersionGate _gate = new();
     private bool _isLoading;
     private bool _hasError;
     private Currency _currency = DefaultCurrency.PLN;
-    private List<NameValueResult> _data = [];
+    private List<string> _skipped = [];
+    private List<LabelSpending> _data = [];
 
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required MoneyFlowHttpClient MoneyFlowHttpClient { get; set; }
@@ -23,13 +34,11 @@ public partial class FinancialLabelsListCard
     [Inject] public required ISnapshotRefreshCoordinator Coordinator { get; set; }
 
     [Parameter] public string Height { get; set; } = "300px";
-    [Parameter] public DateTime StartDateTime { get; set; }
     [Parameter] public DateTime EndDateTime { get; set; } = DateTime.UtcNow;
-    [Parameter] public CardMode CardMode { get; set; } = CardMode.List;
 
     // When the dashboard supplies a prepared model the card renders it directly;
     // otherwise it self-loads from the API as in standalone usage.
-    [Parameter] public NameValueListCardModel? Model { get; set; }
+    [Parameter] public LabelSpendingModel? Model { get; set; }
 
     protected override Task OnParametersSetAsync() => LoadData();
 
@@ -44,13 +53,14 @@ public partial class FinancialLabelsListCard
             if (!_gate.IsCurrent(version)) return;
             _currency = supplied;
             _data = NonZero(model.Items);
+            _skipped = model.SkippedCurrencies;
             _hasError = false;
             _isLoading = false;
             return;
         }
 
-        var start = StartDateTime.Date;
         var end = EndDateTime;
+        var start = CalendarMonth.Of(end).Start();
         try
         {
             var user = await LoginService.GetLoggedUser();
@@ -58,6 +68,7 @@ public partial class FinancialLabelsListCard
             if (user is null)
             {
                 _data = [];
+                _skipped = [];
                 _isLoading = false;
                 _hasError = false;
                 return;
@@ -67,19 +78,19 @@ public partial class FinancialLabelsListCard
             if (!_gate.IsCurrent(version)) return;
             _currency = currency;
             _hasError = false;
-            var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<FinancialLabelsSnapshot, NameValueListCardModel>
+            var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<FinancialLabelsSnapshot, LabelSpendingModel>
             {
-                Key = $"financial-labels:{user.UserId}:{currency.Id}",
+                Key = $"financial-labels:v2:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 // The range is metadata: never show old amounts under a different range or currency.
                 ToModel = snapshot => snapshot.UserId == user.UserId && snapshot.CurrencyId == currency.Id
                     && snapshot.StartDate == start && snapshot.EndDate.Date == end.Date
-                    ? new NameValueListCardModel(NonZero(snapshot.Items)) : null,
+                    ? new LabelSpendingModel(NonZero(snapshot.Items), snapshot.SkippedCurrencies) : null,
                 FetchAsync = async () =>
                 {
-                    var labels = await MoneyFlowHttpClient.GetLabelsValue(user.UserId, start, end);
-                    return new NameValueListCardModel(NonZero(labels));
+                    var labels = await MoneyFlowHttpClient.GetLabelsValue(user.UserId, end, currency.Id, _lifetime.Token);
+                    return new LabelSpendingModel(NonZero(labels.Items), labels.SkippedCurrencies);
                 },
                 ToSnapshot = model => new FinancialLabelsSnapshot
                 {
@@ -88,6 +99,7 @@ public partial class FinancialLabelsListCard
                     StartDate = start,
                     EndDate = end,
                     Items = [.. model.Items],
+                    SkippedCurrencies = model.SkippedCurrencies,
                 },
                 OnSnapshotPainted = ShowData,
                 OnSnapshotMissing = () =>
@@ -112,13 +124,14 @@ public partial class FinancialLabelsListCard
         }
     }
 
-    private Task ShowData(NameValueListCardModel model)
+    private Task ShowData(LabelSpendingModel model)
     {
         _data = [.. model.Items];
+        _skipped = model.SkippedCurrencies;
         _isLoading = false;
         StateHasChanged();
         return Task.CompletedTask;
     }
 
-    private static List<NameValueResult> NonZero(IEnumerable<NameValueResult> items) => [.. items.Where(x => x.Value != 0)];
+    private static List<LabelSpending> NonZero(IEnumerable<LabelSpending> items) => [.. items.Where(x => x.Value > 0)];
 }

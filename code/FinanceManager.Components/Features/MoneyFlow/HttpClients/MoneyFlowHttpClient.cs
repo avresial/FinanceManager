@@ -55,12 +55,19 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         return result ?? [];
     }
 
-    public async Task<List<NameValueResult>> GetLabelsValue(int userId, DateTime start, DateTime end)
+    public async Task<(List<LabelSpending> Items, List<string> SkippedCurrencies)> GetLabelsValue(
+        int userId, DateTime end, int? currencyId = null, CancellationToken ct = default)
     {
-        string endpoint = $"{httpClient.BaseAddress}api/MoneyFlow/GetLabelsValue?userId={userId}&start={start:O}&end={end:O}";
-        var result = await httpClient.GetFromJsonAsync<List<NameValueResult>>(endpoint);
-        return result ?? throw new JsonException("The financial-label response body was null.");
+        using var response = await httpClient.GetAsync($"api/MoneyFlow/GetLabelsValue?userId={userId}&end={end:O}&currencyId={currencyId}", ct);
+        response.EnsureSuccessStatusCode();
+        var items = await response.Content.ReadFromJsonAsync<List<LabelSpending>>(ct);
+        return (items ?? throw new JsonException("The financial-label response body was null."), ReadSkipped(response));
     }
+
+    public async Task<List<LabelPayment>> GetLabelPayments(int userId, DateTime end, int currencyId, int? labelId, CancellationToken ct) =>
+        await httpClient.GetFromJsonAsync<List<LabelPayment>>(
+            $"api/MoneyFlow/GetLabelPayments?userId={userId}&end={end:O}&currencyId={currencyId}&labelId={labelId}", ct)
+        ?? throw new JsonException("The label payments response body was null.");
 
     public async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end)
     {
@@ -111,9 +118,12 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         response.EnsureSuccessStatusCode();
         var series = await response.Content.ReadFromJsonAsync<List<TimeSeriesModel>>();
         if (series is null && nullBodyMessage is not null) throw new JsonException(nullBodyMessage);
-        var skipped = response.Headers.TryGetValues(MoneyFlowHeaders.SkippedCurrencies, out var values)
+        return (series ?? [], ReadSkipped(response));
+    }
+
+    private static List<string> ReadSkipped(HttpResponseMessage response) =>
+        response.Headers.TryGetValues(MoneyFlowHeaders.SkippedCurrencies, out var values)
             ? values.SelectMany(value => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToList()
             : [];
-        return (series ?? [], skipped);
-    }
+
 }

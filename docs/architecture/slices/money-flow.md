@@ -10,7 +10,6 @@
 flowchart LR
     subgraph Reads["Owner readers (owner ledger slice)"]
         POS["GetPositions / GetValueRange<br/>cash · bonds"]
-        LT["GetLabelTotals<br/>one grouped SUM per label"]
         LE["GetLabeledEntries<br/>entries + label ids"]
         RC["GetRecurringCandidates"]
     end
@@ -18,10 +17,10 @@ flowchart LR
     CAT["Spending-necessity classifications<br/>on shared labels (Investment, essential, want …)"]
     POS --> NW["Net worth · assets · liabilities · balances"]
     INV["Investment valuation<br/>(portfolio slice)"] --> NW
-    LT --> LV["Labels value card"]
+    LE --> LV["Money by label"]
     LE --> SR["Savings rate"] & IR["Investment rate"] & ED["Expense distribution"] & ES["Essential spending"] & PAY["Paycheck estimator"]
     SL --> SR & IR & PAY
-    CAT --> SR & ED & ES
+    CAT --> SR & ED & ES & LV
     TR[("Owner trades<br/>signed amount + fee")] --> IR
     INV --> PAY
     BV["Pooled bond value"] --> PAY
@@ -30,6 +29,16 @@ flowchart LR
 ```
 
 ## How it works
+
+### Money by label
+
+[LabelsValueService](../../../code/FinanceManager.Application/MoneyFlow/LabelsValue/LabelsValueService.cs) reads negative cash entries from the first UTC day of the month through the dashboard end date, inclusive. The dashboard’s rolling start date does not apply. [DashboardCashReads](../../../code/FinanceManager.Application/Dashboard/DashboardCashReads.cs) reuses the Expense distribution outflows when they cover that month for the same owner, reader and cutoff.
+
+The same classification rule as Savings rate excludes investment payments. A foreign payment uses the posting-day rate or the last available earlier quote, with a seven-day lookback before the month. [MoneyFlowRateCache](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowRateCache.cs) loads one series per pair. A payment with no usable rate is omitted. The overview lists affected codes in `LabelsSkippedCurrencies`, and the standalone endpoint uses the skipped-currencies header.
+
+Each converted payment rounds to cents once, with ties away from zero. Distinct labels receive equal whole-cent shares and any leftover cents go one each to the lowest label IDs. `GetLabelsValue` returns positive shares grouped by label, largest first. The unlabelled row has a null ID. `GetLabelPayments` repeats the allocation and fetches only the owner’s matching payment details on demand. The dialog shows the share and, for split payments, the full converted amount.
+
+Guest examples show the [desktop list](screenshots/money-by-label-third-light.png) and [phone list](screenshots/money-by-label-phone-dark.png).
 
 ### Net worth composition
 
@@ -236,4 +245,4 @@ Income and all other series never see the older charges.
 
 ## Detailed rules
 
-The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from about 37 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.
+The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from about 37 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.
