@@ -28,7 +28,7 @@ public class LabelsValueServiceTests
         _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { label }.ToAsyncEnumerable());
         _ledger.Add(0, _startDate, 500, [label.Id]);
 
-        var result = await _labelsValueService.GetLabelsValue(1, _startDate, _endDate);
+        var result = await _labelsValueService.GetLabelsValue(1, _startDate, _endDate, TestContext.Current.CancellationToken);
 
         Assert.Equal(500, result.First(x => x.Name == label.Name).Value);
     }
@@ -45,7 +45,7 @@ public class LabelsValueServiceTests
             .Add(0, _startDate.AddDays(2), -50)
             .Add(0, _endDate.AddYears(1), 9999, [salary.Id]);
 
-        var result = await _labelsValueService.GetLabelsValue(-3, _startDate, _endDate);
+        var result = await _labelsValueService.GetLabelsValue(-3, _startDate, _endDate, TestContext.Current.CancellationToken);
 
         Assert.Equal(["Salary", "Unused", "Rent"], result.Select(x => x.Name));
         Assert.Equal([4000m, 0m, -1000m], result.Select(x => x.Value));

@@ -266,7 +266,8 @@ public partial class Dashboard : ComponentBase
         if (left.Count != right.Count) return false;
         for (var i = 0; i < left.Count; i++)
         {
-            if (left[i].DateTime != right[i].DateTime || left[i].Value != right[i].Value || left[i].Name != right[i].Name || left[i].IsPriced != right[i].IsPriced)
+            if (left[i].DateTime != right[i].DateTime || left[i].Value != right[i].Value || left[i].Name != right[i].Name || left[i].IsPriced != right[i].IsPriced ||
+                !left[i].MissingBonds.SequenceEqual(right[i].MissingBonds))
                 return false;
         }
         return true;

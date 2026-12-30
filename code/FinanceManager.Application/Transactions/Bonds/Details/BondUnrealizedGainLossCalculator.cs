@@ -20,6 +20,9 @@ internal class BondUnrealizedGainLossCalculator(ICurrencyExchangeService currenc
         if (details is null)
             return Excluded(position, $"Bond {position.PartitionId}", asOfDate, "Missing bond details. Excluded from unrealized totals.");
 
+        if (!PooledBondValuation.TryValueWithDetails(position, DateOnly.FromDateTime(asOfDate), details, out var value))
+            return Excluded(position, details.Name, asOfDate, "No usable bond rate. Excluded from unrealized totals.") with { IsPriced = false, CurrentValue = null, UnrealizedGainLoss = null, UnrealizedGainLossPercent = null };
+
         var exchangeRate = details.Currency == currency
             ? 1m
             : await currencyExchangeService.GetExchangeRateAsync(details.Currency, currency, asOfDate) ?? 0m;
@@ -31,7 +34,7 @@ internal class BondUnrealizedGainLossCalculator(ICurrencyExchangeService currenc
         var quantity = position.Value;
         var costBasis = quantity * weightedAverageCostPerUnit;
 
-        var currentValue = PooledBondValuation.ValueWithDetails(position, DateOnly.FromDateTime(asOfDate), details) * exchangeRate;
+        var currentValue = value * exchangeRate;
         var gainLoss = new GainLoss(costBasis, currentValue);
 
         return new UnrealizedGainLossInstrumentResult(

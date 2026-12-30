@@ -48,6 +48,7 @@ public class AssetsLiabilitiesRefreshIndicatorTests
         {
             Assert.Contains("+10.00%", cut.Markup);
             Assert.Single(cut.FindAll("[data-testid='investment-earnings-total']"));
+            Assert.Single(cut.FindAll("[data-testid='return-attribution-total']"));
         }, timeout);
         Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']"));
 
@@ -55,7 +56,7 @@ public class AssetsLiabilitiesRefreshIndicatorTests
         await cut.InvokeAsync(() => cut.Instance.DateChanged((DateTime.UtcNow.Date.AddDays(-90), DateTime.UtcNow)));
         await handler.Started.WaitAsync(timeout, ct);
         Assert.Equal(4, handler.Requests);
-        await cut.WaitForAssertionAsync(() => Assert.Single(cut.FindAll(".fm-refreshing-frame[aria-busy='true']")), timeout);
+        await cut.WaitForAssertionAsync(() => Assert.Equal(2, cut.FindAll(".fm-refreshing-frame[aria-busy='true']").Count), timeout);
 
         handler.Complete();
         await cut.WaitForAssertionAsync(() => Assert.Empty(cut.FindAll(".fm-refreshing-frame[aria-busy='true']")), timeout);

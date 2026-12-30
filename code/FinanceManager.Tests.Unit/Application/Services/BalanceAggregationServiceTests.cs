@@ -26,9 +26,28 @@ public class BalanceAggregationServiceTests
     {
         mock.Setup(x => x.GetInflow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
         mock.Setup(x => x.GetOutflow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
-        mock.Setup(x => x.GetNetCashFlow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>?>())).ReturnsAsync([]);
+        mock.Setup(x => x.GetNetCashFlow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         mock.Setup(x => x.GetCapital(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>())).ReturnsAsync([]);
         mock.Setup(x => x.GetClosingBalance(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+    }
+
+    [Fact]
+    public async Task GetNetCashFlow_StopsBeforeNextLegWhenCanceled()
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var date = new DateTime(2024, 1, 1);
+        _service1.Setup(x => x.GetNetCashFlow(1, DefaultCurrency.PLN, date, date, null, cancellation.Token))
+            .ReturnsAsync(() =>
+            {
+                cancellation.Cancel();
+                return [];
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _balanceService.GetNetCashFlow(1, DefaultCurrency.PLN, date, date, cancellationToken: cancellation.Token));
+
+        _service2.Verify(x => x.GetNetCashFlow(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(),
+            It.IsAny<DateTime>(), It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

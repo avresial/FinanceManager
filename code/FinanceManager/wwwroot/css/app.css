@@ -126,6 +126,19 @@ body {
     max-width: calc(var(--fm-content-width) + var(--fm-card-gap) + var(--fm-card-width));
 }
 
+/* Until the card first opens, only the list is moved to the middle: a transform on the grid would also move the fixed cards. */
+@media (min-width: 1280px) {
+    .fm-content-position--centered > section:first-child:not(.fm-alerts-list--wide) {
+        transform: translateX(calc((var(--fm-card-gap) + var(--fm-card-width)) / 2));
+    }
+}
+
+@media (min-width: 1280px) and (prefers-reduced-motion: no-preference) {
+    .fm-content-position--with-card > section:first-child {
+        transition: transform var(--fm-motion-sheet-in) var(--fm-ease);
+    }
+}
+
 @media (max-width: 1279.98px) {
     .fm-content-position--with-card {
         display: block;

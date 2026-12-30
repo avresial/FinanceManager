@@ -117,7 +117,7 @@ public partial class LoginComponent
 
     private static string DescribeFailure(LoginResult result) => result.Status switch
     {
-        LoginResultStatus.RateLimited => DescribeRateLimit(result.RetryAfter),
+        LoginResultStatus.RateLimited => RateLimitMessage.Describe(result.RetryAfter),
         LoginResultStatus.LockedOut => string.IsNullOrWhiteSpace(result.Message)
             ? "This account is temporarily locked due to repeated failed login attempts. Please try again later."
             : result.Message,
@@ -125,17 +125,6 @@ public partial class LoginComponent
         LoginResultStatus.Error => "Something went wrong while signing in. Please try again.",
         _ => "Incorrect username or password.",
     };
-
-    private static string DescribeRateLimit(TimeSpan? retryAfter)
-    {
-        // Only quote a countdown when the server actually told us how long to wait; otherwise stay generic rather
-        // than inventing a "1 second" from a missing/zero Retry-After.
-        if (retryAfter is not TimeSpan wait || wait <= TimeSpan.Zero)
-            return "Too many attempts. Please wait a moment and try again.";
-
-        var seconds = (int)Math.Ceiling(wait.TotalSeconds);
-        return $"Too many attempts. Please try again in {seconds} second{(seconds == 1 ? "" : "s")}.";
-    }
 
     private async Task<bool> ContinueOAuth(UserSession user)
     {
