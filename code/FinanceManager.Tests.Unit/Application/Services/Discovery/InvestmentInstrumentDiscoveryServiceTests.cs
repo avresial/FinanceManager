@@ -5,28 +5,44 @@ using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
 using FinanceManager.Domain.Shared.ExternalServices.Entities;
-using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services.Discovery;
 
 [Collection("Application")]
 [Trait("Category", "Unit")]
-public class InvestmentInstrumentDiscoveryServiceTests
+public class InvestmentInstrumentDiscoveryServiceTests : IDisposable
 {
     private readonly Mock<IOpenFigiClient> _openFigiClientMock = new();
     private readonly Mock<IAlphaVantageClient> _avClientMock = new();
-    private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
-    private readonly ILogger<InvestmentInstrumentDiscoveryService> _logger =
-        LoggerFactory.Create(_ => { }).CreateLogger<InvestmentInstrumentDiscoveryService>();
     private readonly ExternalServiceConfiguration _openFigiConfig = new();
+    private readonly ServiceProvider _services;
+    private readonly IServiceScope _scope;
 
-    private InvestmentInstrumentDiscoveryService CreateService()
+    public InvestmentInstrumentDiscoveryServiceTests()
     {
         var configService = new Mock<IExternalServiceConfigService>();
         configService.Setup(x => x.GetServiceAsync("OpenFigi", It.IsAny<CancellationToken>())).ReturnsAsync(_openFigiConfig);
-        return new(_openFigiClientMock.Object, _avClientMock.Object, configService.Object, _cache, _logger);
+        var services = new ServiceCollection()
+            .AddLogging()
+            .AddMemoryCache()
+            .AddSingleton(configService.Object)
+            .AddScoped(_ => _openFigiClientMock.Object)
+            .AddScoped(_ => _avClientMock.Object)
+            .AddScoped<InvestmentInstrumentDiscoveryService>();
+        services.AddHybridCache();
+        _services = services.BuildServiceProvider(validateScopes: true);
+        _scope = _services.CreateScope();
+    }
+
+    private InvestmentInstrumentDiscoveryService CreateService() =>
+        _scope.ServiceProvider.GetRequiredService<InvestmentInstrumentDiscoveryService>();
+
+    public void Dispose()
+    {
+        _scope.Dispose();
+        _services.Dispose();
     }
 
     [Theory]
@@ -37,9 +53,9 @@ public class InvestmentInstrumentDiscoveryServiceTests
         var service = CreateService();
         var ct = TestContext.Current.CancellationToken;
         _openFigiConfig.IsEnabled = initiallyEnabled;
-        _openFigiClientMock.Setup(x => x.MapByTickerAsync("TEST", null, ct)).ReturnsAsync([]);
+        _openFigiClientMock.Setup(x => x.MapByTickerAsync("TEST", null, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _openFigiClientMock.Setup(x => x.MapByIsinAsync("ZZ0000000010", ct)).ReturnsAsync([]);
-        _avClientMock.Setup(x => x.SearchTicker("TEST", ct)).ReturnsAsync([]);
+        _avClientMock.Setup(x => x.SearchTicker("TEST", It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
         await service.SearchAsync("TEST", ct);
         await service.DiscoverListingsAsync("ZZ0000000010", null, ct);
@@ -47,7 +63,7 @@ public class InvestmentInstrumentDiscoveryServiceTests
         await service.SearchAsync("TEST", ct);
         await service.DiscoverListingsAsync("ZZ0000000010", null, ct);
 
-        _openFigiClientMock.Verify(x => x.MapByTickerAsync("TEST", null, ct), Times.Exactly(2));
+        _openFigiClientMock.Verify(x => x.MapByTickerAsync("TEST", null, It.IsAny<CancellationToken>()), Times.Exactly(2));
         _openFigiClientMock.Verify(x => x.MapByIsinAsync("ZZ0000000010", ct), Times.Exactly(2));
     }
 
@@ -809,6 +825,116 @@ public class InvestmentInstrumentDiscoveryServiceTests
 
         Assert.Empty(failed);
         Assert.Equal("VWCE", Assert.Single(recovered).Ticker);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SearchAsync_OverlappingNormalizedQueries_ShareProvidersAndAllowEitherCallerToCancel(bool cancelFirst)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var firstCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var secondCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _openFigiClientMock.Setup(x => x.MapByTickerAsync("ABC", null, It.IsAny<CancellationToken>()))
+            .Returns(async (string _, string? _, CancellationToken token) =>
+            {
+                started.TrySetResult(token);
+                await release.Task.WaitAsync(token);
+                return [new(null, "ABC", "Test stock", "US", Figi: "FIGIABC")];
+            });
+        _avClientMock.Setup(x => x.SearchTicker(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _openFigiClientMock.Setup(x => x.MapByTickerAsync("XYZ", null, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        using var firstScope = _services.CreateScope();
+        using var secondScope = _services.CreateScope();
+        var firstService = firstScope.ServiceProvider.GetRequiredService<InvestmentInstrumentDiscoveryService>();
+        var secondService = secondScope.ServiceProvider.GetRequiredService<InvestmentInstrumentDiscoveryService>();
+        var first = firstService.SearchAsync(" abc ", firstCancellation.Token);
+        var providerToken = await started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var second = secondService.SearchAsync("ABC", secondCancellation.Token);
+        try
+        {
+            Assert.Empty(await secondService.SearchAsync("XYZ", ct).WaitAsync(TimeSpan.FromSeconds(5), ct));
+            var (cancellation, stopped, scope) = cancelFirst
+                ? (firstCancellation, first, firstScope)
+                : (secondCancellation, second, secondScope);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stopped.WaitAsync(TimeSpan.FromSeconds(5), ct));
+            scope.Dispose();
+            Assert.False(providerToken.IsCancellationRequested);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        var result = await (cancelFirst ? second : first).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal("FIGIABC", Assert.Single(result).ListingFigi);
+        Assert.Equal("FIGIABC", Assert.Single(await CreateService().SearchAsync("abc", ct)).ListingFigi);
+        _openFigiClientMock.Verify(x => x.MapByTickerAsync("ABC", null, It.IsAny<CancellationToken>()), Times.Once);
+        _avClientMock.Verify(x => x.SearchTicker("ABC", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SearchAsync_WhenAllCallersCancel_CancelsProvidersAndAllowsRetry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var firstCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var secondCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = 0;
+        _openFigiClientMock.Setup(x => x.MapByTickerAsync("ABC", null, It.IsAny<CancellationToken>()))
+            .Returns(async (string _, string? _, CancellationToken token) =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                {
+                    using var registration = token.Register(() => cancelled.TrySetResult());
+                    started.SetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+
+                return [new(null, "ABC", "Test stock", "US", Figi: "FIGIABC")];
+            });
+        _avClientMock.Setup(x => x.SearchTicker("ABC", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        var service = CreateService();
+        var first = service.SearchAsync("ABC", firstCancellation.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        var second = service.SearchAsync("ABC", secondCancellation.Token);
+        firstCancellation.Cancel();
+        secondCancellation.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromSeconds(5), ct));
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+
+        var retry = await service.SearchAsync("ABC", ct).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal("FIGIABC", Assert.Single(retry).ListingFigi);
+        Assert.Equal(2, attempts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SearchAsync_AfterProviderFailure_RetriesTheSameQuery(bool useIsin)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var listings = new[] { new OpenFigiListing(null, "ABC", "Test stock", "US", Figi: "FIGIABC") };
+        _openFigiClientMock.Setup(x => x.MapByTickerAsync("ABC", null, It.IsAny<CancellationToken>())).ReturnsAsync(listings);
+        _openFigiClientMock.Setup(x => x.MapByIsinAsync("US1234567890", It.IsAny<CancellationToken>())).ReturnsAsync(listings);
+        _avClientMock.SetupSequence(x => x.SearchTicker("ABC", It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<TickerSearchMatch>?)null)
+            .ReturnsAsync([new() { Symbol = "ABC", Name = "Test stock", Region = "United States", Currency = "USD", MatchScore = 1m }]);
+        var service = CreateService();
+        var query = useIsin ? "US1234567890" : "ABC";
+
+        var degraded = await service.SearchAsync(query, ct);
+        var recovered = await service.SearchAsync(query, ct);
+
+        Assert.Null(Assert.Single(degraded).ProviderSymbol);
+        Assert.Equal("ABC", Assert.Single(recovered).ProviderSymbol);
+        _avClientMock.Verify(x => x.SearchTicker("ABC", It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
 }

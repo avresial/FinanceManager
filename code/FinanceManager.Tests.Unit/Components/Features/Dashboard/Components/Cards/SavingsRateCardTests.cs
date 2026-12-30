@@ -33,13 +33,14 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task VisitFetchesAllTwelveMonths_AndPersistsRenderedValuesWithExactAsOfMetadata()
     {
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m, Invested = 10m }]));
+        var handler = new SavingsRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 10m)));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
-        Assert.Equal(12, handler.Count);
-        Assert.Equal(new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc), handler.StartDates.Min());
-        Assert.Equal(_asOf, handler.EndDates.Max());
+        Assert.Equal(1, handler.Count);
+        Assert.Contains("GetMonthlySavingsRate", handler.RequestPaths.Single(), StringComparison.Ordinal);
+        Assert.Equal(new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc), handler.StartDates.Single());
+        Assert.Equal(_asOf, handler.EndDates.Single());
         _snapshots.Verify(x => x.SetAsync(_key, It.Is<SavingsRateCardSnapshot>(snapshot =>
             snapshot.UserId == 1 && snapshot.CurrencyId == DefaultCurrency.PLN.Id
             && snapshot.HorizonMonths == 12 && snapshot.AsOfMonth == new DateOnly(2026, 7, 1)
@@ -51,42 +52,43 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     public async Task NewAuthenticatedMount_PaintsSnapshotBeforeFreshRequestsAndRefreshesAgainOnNextVisit()
     {
         var asOfMonth = new DateOnly(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1);
+        var firstMonth = asOfMonth.AddMonths(-11);
         StoredForMonth(25m, asOfMonth);
-        var firstHandler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]), defer: true);
+        var firstHandler = new SavingsRateHandler(_ => Response(UniformMonths(firstMonth, 100m, 25m, 0m)), defer: true);
         await using var firstContext = CreateContext(firstHandler);
         var first = RenderAuthenticated(firstContext);
-        await firstHandler.WaitForPendingAsync(12);
-        Assert.Equal(12, firstHandler.PendingCount);
+        await firstHandler.WaitForPendingAsync(1);
+        Assert.Equal(1, firstHandler.PendingCount);
         Assert.Equal("25.00", Spent(first));
 
         firstHandler.CompleteAll();
         first.WaitForState(() => IsLoaded(first), TimeSpan.FromSeconds(30));
         await firstContext.DisposeComponentsAsync();
 
-        var secondHandler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]));
+        var secondHandler = new SavingsRateHandler(_ => Response(UniformMonths(firstMonth, 100m, 25m, 0m)));
         await using var secondContext = CreateContext(secondHandler);
         var second = RenderAuthenticated(secondContext);
         second.WaitForState(() => IsLoaded(second), TimeSpan.FromSeconds(30));
-        Assert.Equal(12, secondHandler.Count);
+        Assert.Equal(1, secondHandler.Count);
     }
 
     [Fact]
     public async Task EqualRenderedMonths_DoNotWriteWhenCaptureClockAndDecimalScaleDiffer()
     {
         Stored(25.000m);
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100.00m, Spending = 25.00m }]), defer: true);
+        var handler = new SavingsRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100.00m, 25.00m, 0m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
 
         handler.CompleteAll();
         await refresh;
 
-        Assert.Equal(12, handler.Count);
+        Assert.Equal(1, handler.Count);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Never);
         Assert.Equal("75.0% kept", Rates(card)[0]);
     }
@@ -95,10 +97,9 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     public async Task ChangedRenderedMonth_WritesSnapshot()
     {
         Stored(25m);
-        var handler = new SavingsRateHandler(request =>
-            ParseStart(request).Month == 7
-                ? Response([new SavingsRate { Salary = 100m, Spending = 30m }])
-                : Response([new SavingsRate { Salary = 100m, Spending = 25m }]));
+        var months = UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 0m);
+        months[^1].Spending = 30m;
+        var handler = new SavingsRateHandler(_ => Response(months));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
@@ -110,13 +111,11 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     public async Task FailedMonthPreservesPaintedSnapshotAndDoesNotWritePartialValues()
     {
         Stored(25m);
-        var handler = new SavingsRateHandler((_, index) => index == 0
-            ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
-            : Response([new SavingsRate { Salary = 100m, Spending = 30m }]));
+        var handler = new SavingsRateHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
-        Assert.Equal(12, handler.Count);
+        Assert.Equal(1, handler.Count);
         Assert.Equal("25.00", Spent(card));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Never);
     }
@@ -145,14 +144,14 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
             case "schema": snapshot.SchemaVersion++; break;
         }
         _snapshots.Setup(x => x.GetAsync<SavingsRateCardSnapshot>(_key)).ReturnsAsync(snapshot);
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 30m }]), defer: true);
+        var handler = new SavingsRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 30m, 0m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
 
         Assert.Empty(Splits(card));
         handler.CompleteAll();
@@ -164,8 +163,8 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task SameScopeSnapshotReadFailureAndFreshFailureRetainsMountedValues()
     {
-        var handler = new SavingsRateHandler((_, index) => index < 12
-            ? Response([new SavingsRate { Salary = 100m, Spending = 25m }])
+        var handler = new SavingsRateHandler((_, index) => index == 0
+            ? Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 0m))
             : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
@@ -183,7 +182,7 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task NewUserSettingsFailure_ClearsPreviouslyMountedUserData()
     {
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]));
+        var handler = new SavingsRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 0m)));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
         Mock.Get(context.Services.GetRequiredService<ILoginService>())
@@ -202,8 +201,8 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task CurrencyChange_ClearsOldViewBeforeSnapshotReadCompletes()
     {
-        var handler = new SavingsRateHandler((_, index) => index < 12
-            ? Response([new SavingsRate { Salary = 100m, Spending = 25m }])
+        var handler = new SavingsRateHandler((_, index) => index == 0
+            ? Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 0m))
             : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
@@ -233,7 +232,7 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task SnapshotWriteFailure_LeavesFreshValuesVisible()
     {
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 30m }]));
+        var handler = new SavingsRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 30m, 0m)));
         await using var context = CreateContext(handler);
         _snapshots.Setup(x => x.SetAsync(_key, It.IsAny<SavingsRateCardSnapshot>()))
             .ThrowsAsync(new InvalidOperationException("storage unavailable"));
@@ -247,26 +246,26 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task SupersededMonthBatch_CannotPaintOrWriteAfterNewerBatch()
     {
-        var handler = new SavingsRateHandler((_, index) => Response([
-            new SavingsRate { Salary = 100m, Spending = index < 12 ? 25m : 40m },
-        ]), defer: true);
+        var handler = new SavingsRateHandler((_, index) => Response(UniformMonths(
+            new DateOnly(2025, 8, 1), 100m, index == 0 ? 25m : 40m, 0m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var olderRefresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
         var newerRefresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        await handler.WaitForPendingAsync(24);
-        Assert.Equal(24, handler.PendingCount);
+        await handler.WaitForPendingAsync(2);
+        Assert.Equal(2, handler.PendingCount);
+        Assert.True(handler.Tokens[0].IsCancellationRequested);
 
-        handler.CompleteRange(12, 24);
+        handler.CompleteRange(1, 2);
         await newerRefresh;
         Assert.Equal("40.00", Spent(card));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<SavingsRateCardSnapshot>()), Times.Once);
 
-        handler.CompleteRange(0, 12);
+        handler.CompleteRange(0, 1);
         await olderRefresh;
 
         Assert.Equal("40.00", Spent(card));
@@ -276,9 +275,8 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task NullBodyIsFailureRatherThanAnEmptyMonth()
     {
-        var handler = new SavingsRateHandler((_, index) => index == 0
-            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json") }
-            : Response([]));
+        var handler = new SavingsRateHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("null", System.Text.Encoding.UTF8, "application/json") });
         await using var context = CreateContext(handler);
         var card = await RenderAndStartRefresh(context);
 
@@ -288,19 +286,20 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task DisposeDuringRefresh_PreventsLatePaintAndSnapshotWrite()
+    public async Task DisposeDuringRefresh_CancelsRequestAndPreventsLatePaintAndSnapshotWrite()
     {
-        var handler = new SavingsRateHandler(_ => Response([new SavingsRate { Salary = 100m, Spending = 25m }]), defer: true);
+        var handler = new SavingsRateHandler(_ => Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 0m)), defer: true);
         await using var context = CreateContext(handler);
         var card = Render(context);
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         var refresh = card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        await handler.WaitForPendingAsync(12);
-        Assert.Equal(12, handler.PendingCount);
+        await handler.WaitForPendingAsync(1);
+        Assert.Equal(1, handler.PendingCount);
 
         // Called off a busy dispatcher, bUnit forgets the components before it detaches them, so nothing is disposed.
         await context.Renderer.Dispatcher.InvokeAsync(context.DisposeComponentsAsync);
+        Assert.True(handler.Tokens[0].IsCancellationRequested);
         handler.CompleteAll();
         await refresh;
 
@@ -406,9 +405,9 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     [Fact]
     public async Task FailedLoad_CanBeTriedAgain()
     {
-        await using var context = CreateContext(new SavingsRateHandler((_, index) => index < 12
+        await using var context = CreateContext(new SavingsRateHandler((_, index) => index == 0
             ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
-            : Response([Month(100m, 25m, 0m)])));
+            : Response(UniformMonths(new DateOnly(2025, 8, 1), 100m, 25m, 0m))));
         var card = await RenderAndStartRefresh(context);
         Assert.Contains("This card did not load.", card.Markup);
 
@@ -421,16 +420,36 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
     private static SavingsRate Month(decimal salary, decimal spending, decimal invested) =>
         new() { Salary = salary, Spending = spending, Invested = invested };
 
+    private static List<SavingsRate> UniformMonths(DateOnly firstMonth, decimal salary, decimal spending, decimal invested) =>
+        [.. Enumerable.Range(0, 12).Select(offset =>
+        {
+            var m = firstMonth.AddMonths(offset);
+            return new SavingsRate
+            {
+                Start = new DateTime(m.Year, m.Month, 1, 0, 0, 0, DateTimeKind.Utc),
+                Salary = salary,
+                Spending = spending,
+                Invested = invested,
+            };
+        })];
+
     /// <summary>Renders the card with the given months, the last one being July 2026; earlier months are empty.</summary>
     private async Task<IRenderedComponent<SavingsRateCard>> RenderMonths(IEnumerable<SavingsRate> months)
     {
         SavingsRate[] all = [.. months];
-        var context = CreateContext(new SavingsRateHandler(request =>
+        var firstMonth = new DateOnly(2026, 7, 1).AddMonths(-(all.Length - 1));
+        List<SavingsRate> dated = [.. all.Select((rate, index) =>
         {
-            var start = ParseStart(request);
-            var index = all.Length - 1 - ((2026 - start.Year) * 12 + 7 - start.Month);
-            return Response(index < 0 ? [] : [all[index]]);
-        }));
+            var m = firstMonth.AddMonths(index);
+            return new SavingsRate
+            {
+                Start = new DateTime(m.Year, m.Month, 1, 0, 0, 0, DateTimeKind.Utc),
+                Salary = rate.Salary,
+                Spending = rate.Spending,
+                Invested = rate.Invested,
+            };
+        })];
+        var context = CreateContext(new SavingsRateHandler(_ => Response(dated)));
         _contexts.Add(context);
         return await RenderAndStartRefresh(context);
     }
@@ -484,7 +503,7 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
         Authenticate(context);
         card.Instance.AsOfDate = _asOf;
         await card.InvokeAsync(() => card.Instance.LoadSavingsRatesAsync());
-        Assert.Equal(12, context.Services.GetRequiredService<SavingsRateHandler>().Count);
+        Assert.Equal(1, context.Services.GetRequiredService<SavingsRateHandler>().Count);
         return card;
     }
 
@@ -541,6 +560,8 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
         public int PendingCount { get { lock (_sync) return _pending.Count; } }
         public List<DateTime> StartDates { get; } = [];
         public List<DateTime> EndDates { get; } = [];
+        public List<string> RequestPaths { get; } = [];
+        public List<CancellationToken> Tokens { get; } = [];
 
         public SavingsRateHandler(Func<HttpRequestMessage, HttpResponseMessage> response, bool defer = false)
             : this((request, _) => response(request), defer) { }
@@ -576,6 +597,8 @@ public sealed class SavingsRateCardTests : IAsyncDisposable
             {
                 StartDates.Add(ParseStart(request));
                 EndDates.Add(DateTime.Parse(Uri.UnescapeDataString(end), null, System.Globalization.DateTimeStyles.RoundtripKind));
+                RequestPaths.Add(request.RequestUri!.AbsolutePath);
+                Tokens.Add(cancellationToken);
             }
             if (!defer) return Task.FromResult(responseMessage);
 
