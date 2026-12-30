@@ -54,6 +54,23 @@ public class PooledBondValuationTests
     }
 
     [Fact]
+    public async Task TryValueOn_PreservesAnEarlierPriceWhenALaterRateIsUnreadable()
+    {
+        _details.CalculationMethods =
+        [
+            new() { DateOperator = DateOperator.UntilDate, DateValue = _anchor.AddDays(2).ToString("yyyy-MM-dd"), Rate = 0m },
+            new() { DateOperator = DateOperator.UntilDate, DateValue = "unreadable", Rate = 0.05m },
+        ];
+        var position = Position(2m, _anchor);
+        await PooledBondValuation.LoadDetailsAsync(_context, [position], TestContext.Current.CancellationToken);
+        var valuation = new PooledBondValuation(_context, _anchor.AddDays(4));
+
+        Assert.True(valuation.TryValueOn(position, _anchor.AddDays(1), out var value));
+        Assert.Equal(200m, value);
+        Assert.False(valuation.TryValueOn(position, _anchor.AddDays(3), out _));
+    }
+
+    [Fact]
     public async Task ValueOn_IsTheUnitValueOnTheAnchorDay_AndZeroBeforeIt()
     {
         var position = Position(2m, _anchor);

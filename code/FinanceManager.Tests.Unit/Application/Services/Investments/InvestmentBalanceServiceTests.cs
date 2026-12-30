@@ -86,7 +86,7 @@ public class InvestmentBalanceServiceTests
 
         Assert.Empty(await _service.GetInflow(_userId, DefaultCurrency.PLN, start, end));
         Assert.Empty(await _service.GetOutflow(_userId, DefaultCurrency.PLN, start, end));
-        Assert.Empty(await _service.GetNetCashFlow(_userId, DefaultCurrency.PLN, start, end));
+        Assert.Empty(await _service.GetNetCashFlow(_userId, DefaultCurrency.PLN, start, end, cancellationToken: TestContext.Current.CancellationToken));
 
         // No account enumeration or valuation should happen for cash-flow paths.
         _valuationService.VerifyNoOtherCalls();

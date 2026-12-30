@@ -160,7 +160,8 @@ public class AssetsController(
         var selected = currencies.Select(code => code.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var groups = await appreciationService.GetByCurrencyAsync(userId, kind.Value, end, selected, cancellationToken);
         return Ok(groups.Select(g => new AssetAppreciationGroupDto(g.Currency, g.CapitalValue, g.CurrentValue,
-            g.ValuedPositions, g.UnavailablePositions, g.UnpricedPositions)).ToList());
+            g.ValuedPositions, g.UnavailablePositions, g.UnpricedPositions)
+        { MissingBondNames = g.MissingBondNames }).ToList());
     }
 
     [HttpGet("GetUnrealizedGainLossPerInstrument/{userId:int}/{currencyId:int}/{asOfDate:DateTime}")]

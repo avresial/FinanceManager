@@ -1,6 +1,7 @@
 using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Administration.Users;
 
 namespace FinanceManager.Components.Features.Administration.Services;
 
@@ -59,7 +60,7 @@ public sealed class AdminDashboardSnapshotStore(ISnapshotRefreshCoordinator coor
     public Task<SnapshotRefreshResult<AdminTotalTrackedMoneyCardModel>> RefreshTotalTrackedMoneyAsync(
         int userId,
         RefreshVersionGate gate,
-        Func<Task<decimal?>> fetchAsync,
+        Func<Task<TrackedMoneySummary?>> fetchAsync,
         Func<AdminTotalTrackedMoneyCardModel, Task>? onSnapshotPainted = null,
         Func<AdminTotalTrackedMoneyCardModel, Task>? onRefreshed = null) =>
         coordinator.RunAsync(new SnapshotRefreshRequest<AdminTotalTrackedMoneySnapshot, AdminTotalTrackedMoneyCardModel>
@@ -69,12 +70,13 @@ public sealed class AdminDashboardSnapshotStore(ISnapshotRefreshCoordinator coor
             ContentComparer = EqualityComparer<AdminTotalTrackedMoneyCardModel>.Default,
             Gate = gate,
             ToModel = snapshot => snapshot.UserId == userId
-                ? new AdminTotalTrackedMoneyCardModel(decimal.Round(snapshot.Amount, 2))
+                ? new AdminTotalTrackedMoneyCardModel(decimal.Round(snapshot.Amount, 2), snapshot.MissingBondNames)
                 : null,
-            FetchAsync = async () => await fetchAsync() is decimal amount
-                ? new AdminTotalTrackedMoneyCardModel(decimal.Round(amount, 2))
+            FetchAsync = async () => await fetchAsync() is { } summary
+                ? new AdminTotalTrackedMoneyCardModel(decimal.Round(summary.Amount, 2),
+                    summary.MissingBonds.Count == 0 ? null : string.Join(", ", summary.MissingBonds))
                 : null,
-            ToSnapshot = model => new AdminTotalTrackedMoneySnapshot { UserId = userId, Amount = model.Amount },
+            ToSnapshot = model => new AdminTotalTrackedMoneySnapshot { UserId = userId, Amount = model.Amount, MissingBondNames = model.MissingBondNames },
             OnSnapshotPainted = onSnapshotPainted,
             OnRefreshed = onRefreshed
         });

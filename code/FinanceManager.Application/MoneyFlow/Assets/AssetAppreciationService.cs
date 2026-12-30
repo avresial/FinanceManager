@@ -59,7 +59,8 @@ internal sealed class AssetAppreciationService(
                 if (await bondCalculator.CalculateAsync(position, definition, definition.Currency, asOf) is { } result)
                     rows.Add(result);
             }
-            results.Add(Summarize(code, rows));
+            var missingBonds = rows.Where(row => row.IsExcludedFromTotals && !row.IsPriced).Select(row => row.InstrumentName).Distinct().Order(StringComparer.Ordinal).ToList();
+            results.Add(Summarize(code, rows) with { MissingBondNames = missingBonds.Count == 0 ? null : string.Join(", ", missingBonds) });
         }
         return results;
     }
@@ -113,7 +114,7 @@ internal sealed class AssetAppreciationService(
     private static AssetAppreciationGroup Summarize(string code, List<UnrealizedGainLossInstrumentResult> rows)
     {
         var included = rows.Where(row => !row.IsExcludedFromTotals).ToList();
-        return new(code, included.Sum(row => row.CostBasis), included.Sum(row => row.CurrentValue),
+        return new(code, included.Sum(row => row.CostBasis), included.Sum(row => row.CurrentValue ?? 0m),
             included.Count, rows.Count - included.Count, included.Count(row => !row.IsPriced));
     }
 }

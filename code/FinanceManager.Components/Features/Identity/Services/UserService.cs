@@ -11,7 +11,7 @@ public class UserService(UserHttpClient httpClient, ILogger<UserService> logger)
 {
     public event Action<User>? OnUserChangeEvent;
 
-    public async Task<bool> AddUser(string login, string password, PricingLevel pricingLevel, string? firstName = null, string? lastName = null)
+    public async Task<AddUserResult> AddUser(string login, string password, PricingLevel pricingLevel, string? firstName = null, string? lastName = null)
     {
         try
         {
@@ -21,7 +21,7 @@ public class UserService(UserHttpClient httpClient, ILogger<UserService> logger)
         {
             logger.LogError(ex, $"Error adding user {login}", login);
         }
-        return false;
+        return AddUserResult.Failed();
     }
     // Concurrent requests for the same user share one call (the layout and the settings service both ask on
     // startup). Completed results are not cached, so later callers always see fresh data. #890

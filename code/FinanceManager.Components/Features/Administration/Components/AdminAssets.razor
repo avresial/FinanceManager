@@ -6,7 +6,7 @@
 
 <PageTitle>Assets - Admin</PageTitle>
 <PageHeader Title="Assets" />
-<div class="asset-directory fm-content-position fm-content-position--with-card" @ref="_root" @onkeydown="HandleKey">
+<div class="asset-directory fm-content-position fm-content-position--with-card @_sideCard.CssClass(PanelOpen)" @ref="_root" @onkeydown="HandleKey">
     <section class="asset-register" aria-label="Assets">
         <div class="asset-toolbar">
             <MudTextField T="string" Value="@_search" ValueChanged="SearchAsync" DebounceInterval="250" MaxLength="200"

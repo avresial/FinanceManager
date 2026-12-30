@@ -13,7 +13,8 @@
             {
                 <div class="fm-tsvc-note fm-tsvc-skipped" data-testid="skipped-currencies">Skipped @string.Join(", ", SkippedCurrencies) · No exchange rate</div>
             }
-            @if (!Shown.IsPriced || UnpricedCount > 0)
+            <MissingBondRatesNote BondNames="@string.Join(", ", Data.SelectMany(point => point.MissingBonds).Distinct().Order(StringComparer.Ordinal))" />
+            @if ((!Shown.IsPriced && Shown.MissingBonds.Count == 0) || UnpricedCount > 0)
             {
                 <div class="fm-tsvc-note"><NotPricedBadge Count="UnpricedCount" /></div>
             }
@@ -38,7 +39,7 @@
             }
             else if (State == LoadState.Ready)
             {
-                <span class="fm-tsvc-value">@FormatMoney(HeaderValue)</span>
+                <span class="fm-tsvc-value">@(Shown.MissingBonds.Count > 0 && HeaderValue == 0m ? "—" : FormatMoney(HeaderValue))</span>
             }
             else
             {
@@ -46,7 +47,7 @@
             }
         </KeyFigure>
         <KeyFigureBadge>
-            @if (State == LoadState.Ready && ShowDelta)
+            @if (State == LoadState.Ready && ShowDelta && Data.All(point => point.MissingBonds.Count == 0))
             {
                 <span class="fm-tsvc-delta @DeltaClass">@DeltaText</span>
             }
@@ -102,7 +103,7 @@
                                          Name="@Title"
                                          SeriesType="SeriesType.Area"
                                          XValue="@(p => p.DateTime.ToLocalTime())"
-                                         YValue="@(p => p.Value)" />
+                                         YValue="@(p => p.MissingBonds.Count > 0 && p.Value == 0m ? null : (decimal?)p.Value)" />
                         @foreach (var overlay in Overlays)
                         {
                             <ApexPointSeries @key="overlay.Name" TItem="TimeSeriesModel" Items="overlay.Data" Name="@overlay.Name"

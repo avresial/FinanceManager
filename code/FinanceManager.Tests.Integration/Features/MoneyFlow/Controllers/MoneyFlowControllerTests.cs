@@ -619,6 +619,46 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task BondRateGap_ReportsMissingNamesInNumericAndSeriesResponses(string? dateValue)
+    {
+        var purchase = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+        var asOf = purchase.AddDays(2);
+        var healthy = CreateBondDetails(7, purchase, unitValue: 100m);
+        var missing = CreateBondDetails(8, purchase, unitValue: 100m);
+        missing.Name = "Unavailable bond (PLN)";
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { Id = 8, DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        missing.Currency = healthy.Currency;
+        _testDatabase.Context.Bonds.AddRange(healthy, missing);
+        _testDatabase.Context.BondEntries.AddRange(
+            new BondEntry(1, purchase, 2m, healthy.Id) { UserId = 1 },
+            new BondEntry(2, purchase, 5m, missing.Id) { UserId = 1 });
+        var ct = TestContext.Current.CancellationToken;
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        Authorize("TestUser", 1, UserRole.User);
+        var expected = BondEntry.GetClosingPrice(DateOnly.FromDateTime(purchase), 2m, DateOnly.FromDateTime(asOf), healthy);
+        var client = new MoneyFlowHttpClient(Client);
+
+        using var scalar = await Client.GetAsync($"api/MoneyFlow/GetNetWorth/1/{DefaultCurrency.PLN.Id}/{asOf:O}", ct);
+        scalar.EnsureSuccessStatusCode();
+        Assert.Equal(Math.Round(expected, 2), await scalar.Content.ReadFromJsonAsync<decimal>(ct));
+        Assert.Equal(missing.Name, Uri.UnescapeDataString(Assert.Single(scalar.Headers.GetValues("X-Missing-Bonds"))));
+
+        var netWorth = Assert.Single((await client.GetNetWorthSummary(1, DefaultCurrency.PLN, asOf, asOf)).Series);
+        Assert.Equal(Math.Round(expected, 2), netWorth.Value);
+        Assert.Equal([missing.Name], netWorth.MissingBonds);
+        Assert.False(netWorth.IsPriced);
+
+        var closing = Assert.Single(await client.GetClosingBalance(1, DefaultCurrency.PLN, asOf, asOf));
+        Assert.Equal(expected, closing.Value);
+        Assert.Equal([missing.Name], closing.MissingBonds);
+        Assert.False(closing.IsPriced);
+    }
+
     [Fact]
     public async Task GetClosingBalance_IncludesInvestmentHoldings()
     {

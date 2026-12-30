@@ -2,6 +2,7 @@ using FinanceManager.Components.Features.Administration.Components.Bonds;
 using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Features.Transactions.Bonds.HttpClients;
 using FinanceManager.Components.Features.Transactions.Bonds.Models;
+using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Shared.Services;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
@@ -25,6 +26,7 @@ public partial class AdminBonds : ComponentBase, IAsyncDisposable
     // Kept with the history entry of a card that was opened from the list: Back leads to the list.
     private const string _openedFromList = "opened-from-list";
 
+    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private DotNetObjectReference<AdminBonds>? _self;
     private IJSObjectReference? _script;

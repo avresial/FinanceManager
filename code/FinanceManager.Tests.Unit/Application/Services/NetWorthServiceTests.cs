@@ -238,12 +238,30 @@ public class NetWorthServiceTests
         _bonds.Add(1, date, 1m);
         var missing = await Assert.ThrowsAsync<InvalidOperationException>(() => NewService().GetNetWorth(1, DefaultCurrency.PLN, date, date));
         Assert.Equal("Bond valuation requires details for bond id 1.", missing.Message);
+    }
 
-        var details = CreateBond(1, 100m);
-        details.CalculationMethods.Clear();
-        SetBondDetails(details);
-        var methods = await Assert.ThrowsAsync<InvalidOperationException>(() => NewService().GetNetWorth(1, DefaultCurrency.PLN, date, date));
-        Assert.Equal("CalculationMethods can't be empty", methods.Message);
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task NetWorth_PointAndSeriesKeepPricedHoldingsWhenABondHasNoUsableRate(string? dateValue)
+    {
+        var date = new DateTime(2024, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        _bonds.Add(1, date.AddDays(-5), 1m).Add(2, date.AddDays(-5), 2m);
+        var missing = CreateBond(1, 100m);
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        SetBondDetails(missing, CreateBond(2, 100m));
+        var service = NewService();
+
+        var point = await service.GetNetWorthPoint(1, DefaultCurrency.PLN, date);
+        var series = await service.GetNetWorthSeries(1, DefaultCurrency.PLN, date.AddDays(-1), date, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.All(series.Append(point), item =>
+        {
+            Assert.Equal(200m, item.Value);
+            Assert.False(item.IsPriced);
+            Assert.Equal(["Bond 1"], item.MissingBonds);
+        });
     }
 
     private void SetBondDetails(params BondDetails[] details) =>
