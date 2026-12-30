@@ -23,6 +23,8 @@ public sealed class BondRateSchedule
         _rates = [.. _rates.OrderBy(rate => rate.LastDay)];
     }
 
+    public bool HasReadableRates => _rates.Count > 0;
+
     /// <summary>False when no rate can ever apply, because there is none or each has an unsupported date operator.</summary>
     public bool HasRates => _rates.Count > 0 || _hasUnreadableDate;
 
