@@ -22,6 +22,7 @@ public sealed class InvestmentTradeImportService(
 {
     public const int MaxDistinctInstruments = 50;
     private const string _listingIdPrefix = "listing:";
+    private const int _listingReadBatchSize = 1000;
 
     public async Task<Result> ImportAsync(int owner, IReadOnlyList<InvestmentTradeImportRow> rows, CancellationToken ct)
     {
@@ -43,7 +44,7 @@ public sealed class InvestmentTradeImportService(
         List<ResolvedTrade> resolved = [];
         var searches = new Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>>(StringComparer.OrdinalIgnoreCase);
         var catalogMatches = new Dictionary<string, AssetListing?>();
-        var listingsById = new Dictionary<long, AssetListing?>();
+        var listingsById = await ReadListingsAsync(rows, ct);
         foreach (var row in rows)
         {
             ct.ThrowIfCancellationRequested();
@@ -180,6 +181,33 @@ public sealed class InvestmentTradeImportService(
         return existing.ToLookup(x => (x.TradeDate, (long?)x.AssetListingId));
     }
 
+    /// <summary>The listings that the valid rows name by id; null marks an id that does not exist.</summary>
+    private async Task<Dictionary<long, AssetListing?>> ReadListingsAsync(IReadOnlyList<InvestmentTradeImportRow> rows, CancellationToken ct)
+    {
+        var result = new Dictionary<long, AssetListing?>();
+        var ids = rows.Where(row => row.GetValidationError() is null).Select(row => ParseListingId(row.Instrument.Trim())).OfType<long>().Distinct();
+        try
+        {
+            foreach (var batch in ids.Chunk(_listingReadBatchSize))
+            {
+                var found = (await listings.GetByIds(batch, ct)).ToDictionary(listing => listing.Id);
+                foreach (var id in batch)
+                    result[id] = found.GetValueOrDefault(id);
+            }
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // Each row reads its own listing then, so a failure is reported on the rows it concerns.
+            logger.LogWarning(ex, "Could not read the listings of an investment import together");
+        }
+
+        return result;
+    }
+
+    private static long? ParseListingId(string query) =>
+        query.StartsWith(_listingIdPrefix, StringComparison.OrdinalIgnoreCase)
+        && long.TryParse(query.AsSpan(_listingIdPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
+
     private async Task<ResolvedTrade> ResolveTradeAsync(
         InvestmentTradeImportRow row,
         Dictionary<string, IReadOnlyList<InvestmentInstrumentOptionDto>> searches,
@@ -197,8 +225,7 @@ public sealed class InvestmentTradeImportService(
         if (query.StartsWith(_listingIdPrefix, StringComparison.OrdinalIgnoreCase))
         {
             AssetListing? found = null;
-            if (long.TryParse(query.AsSpan(_listingIdPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-                && id > 0 && !listingsById.TryGetValue(id, out found))
+            if (ParseListingId(query) is long id && !listingsById.TryGetValue(id, out found))
                 listingsById[id] = found = await listings.Get(id, ct);
 
             if (found is not { IsActive: true } listing)
