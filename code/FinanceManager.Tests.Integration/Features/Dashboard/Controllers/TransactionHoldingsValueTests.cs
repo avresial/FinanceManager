@@ -85,6 +85,38 @@ public class TransactionHoldingsValueTests(OptionsProvider optionsProvider) : Co
         Assert.All(Points(result, "PLN"), point => Assert.Null(point.Benchmark));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task Bonds_ShowHealthySubtotalAndChartGapBeforeAnyPriceIsAvailable(string? dateValue)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var healthy = CreateBondDetails(8);
+        var missing = CreateBondDetails(9);
+        missing.Name = "Unavailable bond";
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        missing.Currency = healthy.Currency;
+        _testDatabase.Context.Bonds.AddRange(healthy, missing);
+        _testDatabase.Context.BondEntries.AddRange(
+            new BondEntry(1, _nowUtc.AddDays(-20), 8m, missing.Id) { UserId = -8 },
+            new BondEntry(2, _nowUtc.AddDays(-10), 6m, healthy.Id) { UserId = -8 });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+        Authorize("guest", -8, UserRole.User);
+
+        var result = await ReadAsync(-8, TransactionKind.Bond, []);
+
+        var group = Assert.Single(result.Groups);
+        Assert.Equal(1, group.ValuedPositions);
+        Assert.Equal(1, group.UnavailablePositions);
+        Assert.Equal(missing.Name, group.MissingBondNames);
+        var series = Assert.Single(result.Series);
+        Assert.Equal(missing.Name, series.MissingBondNames);
+        Assert.Null(series.Points[0].Value);
+        Assert.Equal(group.CurrentValue, series.Points[^1].Value);
+    }
+
     [Fact]
     public async Task Bonds_InSeveralCurrencies_ChartEachWithoutConverting()
     {

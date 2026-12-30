@@ -59,7 +59,8 @@
                                 </div>
                             </dl>
                         }
-                        @if (group.UnavailablePositions > 0)
+                        <MissingBondRatesNote BondNames="@group.MissingBondNames" />
+                        @if (group.UnavailablePositions > 0 && string.IsNullOrEmpty(group.MissingBondNames))
                         {
                             <MudText Typo="Typo.caption" Class="fm-muted">@PositionCount(group.UnavailablePositions) unavailable.</MudText>
                         }

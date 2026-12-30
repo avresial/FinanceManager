@@ -137,5 +137,5 @@ public partial class ClosingBalanceOverviewCard
     }
 
     private static List<TimeSeriesModel> ToRenderedSeries(IEnumerable<TimeSeriesModel> series) =>
-        [.. series.OrderBy(x => x.DateTime).Select(x => new TimeSeriesModel(x.DateTime, Math.Round(x.Value, 2)))];
+        [.. series.OrderBy(x => x.DateTime).Select(x => new TimeSeriesModel(x.DateTime, Math.Round(x.Value, 2)) { IsPriced = x.IsPriced, MissingBonds = x.MissingBonds })];
 }

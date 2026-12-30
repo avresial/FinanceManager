@@ -15,30 +15,18 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Cards.Assets;
 
 public partial class FeeDragCard : IDisposable
 {
-    private const decimal _minimumReturnRate = -0.10m;
-    private const decimal _maximumReturnRate = 0.10m;
-    private const decimal _returnRateStep = 0.005m;
-    private const decimal _defaultReturnRate = 0.07m;
-    private const string _unknownValue = "—";
-    private static readonly int[] _projectionHorizons = [10, 20, 30];
-
     private bool _isLoading;
     private bool _hasError;
     private Currency _currency = DefaultCurrency.PLN;
-    private decimal _assumedAnnualReturnRate = _defaultReturnRate;
     private DateTime? _lastRequestedAsOfDate;
     private readonly RefreshVersionGate _gate = new();
     private CancellationTokenSource? _loadCancellationTokenSource;
 
-    internal FeeDragAnalysisResult? Analysis
-    {
-        get => _analysis;
-        set => _analysis = value;
-    }
+    private FeeDragCardModel? _model;
 
-    private FeeDragAnalysisResult? _analysis;
+    internal FeeDragCardModel? Model => _model;
 
-    [Parameter] public string Height { get; set; } = "360px";
+    [Parameter] public string Height { get; set; } = DashboardCardGrid.CardHeight;
     [Parameter] public DateTime AsOfDate { get; set; } = DateTime.UtcNow;
 
     [Inject] public required ILogger<FeeDragCard> Logger { get; set; }
@@ -47,36 +35,20 @@ public partial class FeeDragCard : IDisposable
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISnapshotRefreshCoordinator Coordinator { get; set; }
 
-    // Every holding lacks an expense ratio, so any computed fee would be a misleading zero.
-    private bool IsFeeUnknown => _analysis is FeeDragAnalysisResult analysis && analysis.TotalHoldingsCount > 0 && analysis.MissingTerCount >= analysis.TotalHoldingsCount;
+    private bool ShowsFunds => _model is { Funds.Count: > 0 };
 
-    internal decimal AssumedAnnualReturnRate => _assumedAnnualReturnRate;
+    private bool HasKnownFee => _model!.Funds.Any(fund => fund.ExpenseRatio is not null);
 
-    internal IReadOnlyList<FeeDragProjection> ComputedProjections
+    private string Note
     {
         get
         {
-            if (_analysis is null || _analysis.TotalHoldingsCount == 0)
-                return [];
+            var unknown = _model!.Funds.Count(fund => fund.ExpenseRatio is null);
+            var note = HasKnownFee ? $"At a fixed {FeeDragCardModel.YearlyGrowth * 100m:0}% growth a year." : string.Empty;
+            if (unknown > 0 && HasKnownFee)
+                note += $" Leaves out {unknown} fund{(unknown == 1 ? "" : "s")} with no known fee.";
 
-            var principal = Math.Max(0m, _analysis.TotalHoldingsValue - _analysis.MissingTerHoldingsValue);
-            var netRate = Math.Max(-1m, _assumedAnnualReturnRate - _analysis.WeightedExpenseRatio);
-
-            return _projectionHorizons.Select(years =>
-            {
-                var gross = principal * (decimal)Math.Pow((double)(1m + _assumedAnnualReturnRate), years);
-                var net = principal * (decimal)Math.Pow((double)(1m + netRate), years);
-                var grossRounded = RoundMoney(gross);
-                var netRounded = RoundMoney(net);
-
-                return new FeeDragProjection
-                {
-                    Years = years,
-                    GrossFutureValue = grossRounded,
-                    NetFutureValue = netRounded,
-                    CumulativeFeeCost = RoundMoney(Math.Max(0m, grossRounded - netRounded)),
-                };
-            }).ToList();
+            return $"{note} Broker fees are not counted.".TrimStart();
         }
     }
 
@@ -98,7 +70,7 @@ public partial class FeeDragCard : IDisposable
         var asOfDate = AsOfDate;
 
         _hasError = false;
-        _isLoading = _analysis is null;
+        _isLoading = _model is null;
 
         try
         {
@@ -108,7 +80,7 @@ public partial class FeeDragCard : IDisposable
 
             if (user is null)
             {
-                _analysis = null;
+                _model = null;
                 _isLoading = false;
                 return;
             }
@@ -118,41 +90,40 @@ public partial class FeeDragCard : IDisposable
                 return;
 
             _currency = currency;
-            var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<FeeDragSnapshot, FeeDragAnalysisResult>
+            var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<FeeDragSnapshot, FeeDragCardModel>
             {
-                Key = $"fee-drag:{user.UserId}:{currency.Id}",
+                Key = $"fee-drag:v2:{user.UserId}:{currency.Id}",
                 Gate = _gate,
                 ClaimedVersion = version,
                 // The as-of date is metadata: never show an old analysis under a different date.
                 ToModel = snapshot => snapshot.UserId == user.UserId && snapshot.CurrencyId == currency.Id
                     && snapshot.AsOfDate.Date == asOfDate.Date
-                    ? Normalize(snapshot.Analysis) : null,
-                // Always the default rate: the rendered facts must not depend on the slider.
+                    ? snapshot.Model : null,
                 FetchAsync = async () =>
                 {
                     var analysis = await AssetsHttpClient.GetFeeDragAnalysis(
                         user.UserId,
                         currency,
                         asOfDate,
-                        _defaultReturnRate,
+                        FeeDragCardModel.YearlyGrowth,
                         cancellationTokenSource.Token);
-                    return analysis is null ? null : Normalize(analysis);
+                    return analysis is null ? null : FeeDragCardModel.From(analysis);
                 },
                 ToSnapshot = model => new FeeDragSnapshot
                 {
                     UserId = user.UserId,
                     CurrencyId = currency.Id,
                     AsOfDate = asOfDate,
-                    Analysis = model,
+                    Model = model,
                 },
-                OnSnapshotPainted = ShowAnalysis,
+                OnSnapshotPainted = ShowModel,
                 OnSnapshotMissing = () =>
                 {
-                    _analysis = null;
+                    _model = null;
                     _isLoading = true;
                     return InvokeAsync(StateHasChanged);
                 },
-                OnRefreshed = ShowAnalysis,
+                OnRefreshed = ShowModel,
             });
 
             if (!_gate.IsCurrent(version))
@@ -166,10 +137,10 @@ public partial class FeeDragCard : IDisposable
             if (!_gate.IsCurrent(version))
                 return;
 
-            _analysis = null;
+            _model = null;
             _hasError = true;
             _isLoading = false;
-            Logger.LogError(exception, "Error loading ETF fee drag analysis");
+            Logger.LogError(exception, "Error loading fund fees");
         }
     }
 
@@ -181,35 +152,24 @@ public partial class FeeDragCard : IDisposable
         _loadCancellationTokenSource = null;
     }
 
-    internal void OnReturnRateChanged(decimal value) =>
-        _assumedAnnualReturnRate = Math.Clamp(value, _minimumReturnRate, _maximumReturnRate);
-
-    private Task ShowAnalysis(FeeDragAnalysisResult analysis)
+    private Task ShowModel(FeeDragCardModel model)
     {
-        _analysis = analysis;
+        _model = model;
         _isLoading = false;
         return InvokeAsync(StateHasChanged);
     }
 
-    // Keeps only what the card renders; the projections are recomputed locally from the slider.
-    private static FeeDragAnalysisResult Normalize(FeeDragAnalysisResult analysis) => new()
+    private static string Describe(FeeDragFundModel fund) => fund.ExpenseRatio is decimal ratio
+        ? $"{fund.Ticker} · {FormatPercentage(ratio)} a year"
+        : fund.Ticker;
+
+    // The bars share one scale: the most expensive fund fills it.
+    private string BarStyle(FeeDragFundModel fund)
     {
-        TotalHoldingsValue = analysis.TotalHoldingsValue,
-        AnnualFeeCost = analysis.AnnualFeeCost,
-        WeightedExpenseRatio = analysis.WeightedExpenseRatio,
-        MissingTerCount = analysis.MissingTerCount,
-        MissingTerHoldingsValue = analysis.MissingTerHoldingsValue,
-        TotalHoldingsCount = analysis.TotalHoldingsCount,
-        Holdings = [.. analysis.Holdings],
-        Projections = [],
-        AssumedAnnualReturnRate = 0m,
-    };
+        var highest = _model!.Funds.Max(x => x.AnnualFee);
+        var share = highest <= 0m ? 0m : fund.AnnualFee / highest * 100m;
+        return $"width:{share.ToString("0.###", CultureInfo.InvariantCulture)}%";
+    }
 
-    internal static string FormatPercentage(decimal value) => $"{value * 100m:0.0}%";
-
-    private string FormatAmount(decimal value) => MoneyFormatter.FormatNumber(value);
-
-    private string FormatCurrency(decimal value) => $"{FormatAmount(value)} {_currency.ShortName}";
-
-    private static decimal RoundMoney(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+    internal static string FormatPercentage(decimal value) => $"{(value * 100m).ToString("0.00", CultureInfo.InvariantCulture)}%";
 }

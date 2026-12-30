@@ -85,11 +85,11 @@
             _redrawWhenMounted = false;
         }
         _options.Xaxis!.Labels!.Show = Series[0].Date.Date != Series[^1].Date.Date;
-        var plotted = Series.Select(point => point.Value)
+        var plotted = Series.Select(point => point.Value).OfType<decimal>()
             .Concat(HasBenchmark ? Series.Select(point => point.Benchmark).OfType<decimal>() : [])
             .Concat(HasCapital ? Series.Select(point => point.Capital).OfType<decimal>() : [])
             .ToList();
-        var scale = ChartHelper.GetNiceYScale((double)plotted.Min(), (double)plotted.Max(), 5);
+        var scale = ChartHelper.GetNiceYScale((double)plotted.DefaultIfEmpty().Min(), (double)plotted.DefaultIfEmpty().Max(), 5);
         var axis = _options.Yaxis![0];
         axis.Min = scale.Min;
         axis.Max = scale.Max;

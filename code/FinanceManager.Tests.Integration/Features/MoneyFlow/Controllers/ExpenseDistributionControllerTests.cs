@@ -30,7 +30,7 @@ public class ExpenseDistributionControllerTests(OptionsProvider optionsProvider)
 #pragma warning restore CS0854
 
         _expenseDistributionServiceMock
-            .Setup(x => x.GetExpenseDistribution(_testUserId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExpenseDistribution(_testUserId, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([new NameValueResult("Groceries", -42m)]);
 
         services.AddSingleton(currencyRepoMock.Object);
@@ -45,7 +45,7 @@ public class ExpenseDistributionControllerTests(OptionsProvider optionsProvider)
         var response = await Client.GetAsync($"api/ExpenseDistribution/GetExpenseDistribution/{_testUserId}/1/{DateTime.UtcNow.Date.AddDays(-7):O}/{DateTime.UtcNow.Date:O}", TestContext.Current.CancellationToken);
 
         Assert.True(response.IsSuccessStatusCode);
-        _expenseDistributionServiceMock.Verify(x => x.GetExpenseDistribution(_testUserId, It.Is<Currency>(c => c.Id == DefaultCurrency.USD.Id), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Once);
+        _expenseDistributionServiceMock.Verify(x => x.GetExpenseDistribution(_testUserId, It.Is<Currency>(c => c.Id == DefaultCurrency.USD.Id), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -56,6 +56,6 @@ public class ExpenseDistributionControllerTests(OptionsProvider optionsProvider)
         var response = await Client.GetAsync($"api/ExpenseDistribution/GetExpenseDistribution/999/1/{DateTime.UtcNow.Date.AddDays(-7):O}/{DateTime.UtcNow.Date:O}", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        _expenseDistributionServiceMock.Verify(x => x.GetExpenseDistribution(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Never);
+        _expenseDistributionServiceMock.Verify(x => x.GetExpenseDistribution(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

@@ -59,7 +59,7 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start, 100).Add(1, start.AddDays(1), -50);
         SetupDetails(CreateDetails(start, start.AddDays(1), DefaultCurrency.PLN));
 
-        var result = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start.AddDays(1));
+        var result = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start.AddDays(1), cancellationToken: TestContext.Current.CancellationToken);
         var inflow = await _service.GetInflow(1, DefaultCurrency.PLN, start, start.AddDays(1));
         var outflow = await _service.GetOutflow(-1, DefaultCurrency.PLN, start, start.AddDays(1));
 
@@ -77,12 +77,12 @@ public class BondBalanceServiceTests
         var cash = new InMemoryOwnerLedger().Add(DefaultCurrency.USD.Id, start, -100);
         SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 4m)]);
         var balances = new BalanceService([CreateCashService(cash), _service]);
 
-        var bondLeg = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
-        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+        var bondLeg = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken);
+        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400m, Assert.Single(bondLeg).Value);
         Assert.Equal(0m, Assert.Single(result).Value);
@@ -97,7 +97,7 @@ public class BondBalanceServiceTests
         SetupDetails(CreateDetails(start, start, DefaultCurrency.PLN));
         var balances = new BalanceService([CreateCashService(cash), _service]);
 
-        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(0m, Assert.Single(result).Value);
         _currencyExchangeServiceMock.VerifyNoOtherCalls();
@@ -110,10 +110,10 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start, 1);
         SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        Assert.Empty(await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start));
+        Assert.Empty(await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -148,6 +148,35 @@ public class BondBalanceServiceTests
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal("Bond valuation requires details for bond id 1.", error.Message);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task ClosingBalance_IncludesCashAndHealthyBondsWhenABondHasNoUsableRate(string? dateValue)
+    {
+        DateTime date = new(2024, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        var missing = CreateDetails(date.AddDays(-5), date, DefaultCurrency.PLN);
+        missing.Name = "Unavailable bond";
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        var healthy = CreateDetails(date.AddDays(-5), date, DefaultCurrency.PLN);
+        healthy.Id = 2;
+        SetupDetails(missing, healthy);
+        _ledger.Add(1, date.AddDays(-5), 1m).Add(2, date.AddDays(-5), 2m);
+        var cash = new InMemoryOwnerLedger().Add(DefaultCurrency.PLN.Id, date.AddDays(-5), 50m);
+        var closing = new BalanceService([CreateCashService(cash), _service]);
+
+        var series = await closing.GetClosingBalance(1, DefaultCurrency.PLN, date, date.AddDays(1), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.All(series, point =>
+        {
+            Assert.Equal(250m, point.Value);
+            Assert.False(point.IsPriced);
+            Assert.Equal(["Unavailable bond"], point.MissingBonds);
+        });
+        Assert.Equal(2, series.Count);
     }
 
     private CurrencyBalanceService CreateCashService(InMemoryOwnerLedger cash) =>

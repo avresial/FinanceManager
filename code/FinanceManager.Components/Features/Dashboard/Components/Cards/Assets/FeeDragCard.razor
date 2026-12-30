@@ -1,103 +1,94 @@
-<MudCard Outlined Class="rounded-lg fm-phone-auto-height fee-drag-card d-flex flex-column" Style="@($"height:{Height};")" data-testid="fee-drag-card">
-    <CardHeader Title="ETF fee drag"
-                InfoAriaLabel="About ETF fee drag card"
-                InfoTooltipClass="fm-card-info-glossary"
-                Subtitle="Estimated cost of ETF expense ratios">
-        <InfoContent>
-            <div class="fm-card-info-glossary-head">Understanding ETF fee drag</div>
-            <dl>
-                <dt>Annual fee cost</dt>
-                <dd>The estimated yearly cost of the expense ratios on your current ETF holdings.</dd>
-                <dt>Compound drag</dt>
-                <dd>Fees reduce the amount that can compound over time. Adjust the assumed return to explore different outcomes.</dd>
-            </dl>
-        </InfoContent>
-    </CardHeader>
-    <MudCardContent Class="fee-drag-card__content d-flex flex-column flex-grow-1 pt-0">
-        @if (_isLoading)
-        {
-            <div class="fee-drag-card__state" data-testid="fee-drag-loading">
-                <MudText Typo="Typo.h3" Class="text-muted"><StringSpinner CharactersCount="5" /></MudText>
-                <MudText Class="mud-text-secondary" Typo="Typo.caption">Calculating fee impact...</MudText>
-            </div>
-        }
-        else if (_hasError)
-        {
-            <div class="fee-drag-card__state" data-testid="fee-drag-error" role="alert">
-                <MudIcon Icon="@Icons.Material.Filled.ErrorOutline" Color="Color.Error" Size="Size.Large" />
-                <MudText Typo="Typo.body2" Color="Color.Error">Unable to load fee drag analysis.</MudText>
-                <MudButton Variant="Variant.Outlined" Size="Size.Small" Color="Color.Primary" OnClick="LoadFeeDragDataAsync">Retry</MudButton>
-            </div>
-        }
-        else if (_analysis is null || _analysis.TotalHoldingsCount == 0)
-        {
-            <div class="fee-drag-card__state" data-testid="fee-drag-empty">
-                <MudIcon Class="mud-text-secondary" Icon="@Icons.Material.Filled.Savings" Size="Size.Large" />
-                <MudText Typo="Typo.body1">No ETF holdings found</MudText>
-                <MudText Class="mud-text-secondary" Typo="Typo.caption">Add an ETF holding to visualize its expense-ratio impact.</MudText>
-            </div>
-        }
-        else
-        {
-            <div class="@($"fee-drag-card__body{(_analysis.MissingTerCount > 0 ? " fee-drag-card__body--with-warning" : "")}")">
-                @* Without any expense ratio the cost is unknown, not zero: the warning below explains it, so the card
-                   shows no figure instead of a confident 0.00 or a lone dash. *@
-                @if (!IsFeeUnknown)
-                {
-                    <div class="fee-drag-card__hero" data-testid="fee-drag-annual-fee">
-                        <span class="fee-drag-card__hero-value">@FormatAmount(_analysis.AnnualFeeCost)</span>
-                        <span class="fee-drag-card__hero-currency">@_currency.ShortName</span>
-                        <span class="fee-drag-card__hero-caption">/ year</span>
-                    </div>
-                }
+@using FinanceManager.Components.Features.Dashboard.Models
+@using FinanceManager.Components.Shared.Components
+@using FinanceManager.Components.Shared.Helpers
 
-                @if (_analysis.MissingTerCount > 0)
-                {
-                    <MudAlert Severity="Severity.Warning" Dense Class="fee-drag-card__missing" data-testid="fee-drag-missing-ter">
-                        <strong>Expense ratio not set</strong> for @_analysis.MissingTerCount of @_analysis.TotalHoldingsCount holdings.
-                    </MudAlert>
-                }
-
-                <div class="fee-drag-card__control" data-testid="fee-drag-return-control">
-                    <div class="fee-drag-card__control-header">
-                        <span>Assumed annual return</span>
-                        <strong data-testid="fee-drag-return-value">@FormatPercentage(_assumedAnnualReturnRate)</strong>
-                    </div>
-                    <MudSlider T="decimal"
-                               Value="_assumedAnnualReturnRate"
-                               ValueChanged="OnReturnRateChanged"
-                               Min="_minimumReturnRate"
-                               Max="_maximumReturnRate"
-                               Step="_returnRateStep"
-                               Immediate="true"
-                               Color="Color.Primary"
-                               aria-label="Assumed annual return from -10% to 10%" />
-                    <div class="fee-drag-card__control-range" aria-hidden="true"><span>-10%</span><span>10%</span></div>
+<MudCard Outlined Class="rounded-lg fm-phone-auto-height" Style="@($"height:{Height};")" data-testid="fee-drag-card">
+    <div class="fees">
+        <div class="fees-body" aria-busy="@(_isLoading ? "true" : null)">
+            <div class="fees-head">
+                <div class="fees-title">
+                    <CardInfoTooltip Text="The yearly fee each ETF takes out of its own value. Fees your broker charges for trades are not counted."
+                                     Heading="Fund fees" AriaLabel="About Fund fees">
+                        <MudText Typo="Typo.h6" HtmlTag="h2">Fund fees</MudText>
+                    </CardInfoTooltip>
                 </div>
-
-                <div class="fee-drag-card__projections@(IsFeeUnknown ? " fee-drag-card__projections--unknown" : "")" data-testid="fee-drag-projections" role="region" aria-label="Projected fee drag">
-                    @if (IsFeeUnknown)
+                @if (_isLoading)
+                {
+                    <MudSkeleton Width="200px" Height="44px" />
+                }
+                else if (ShowsFunds)
+                {
+                    @if (HasKnownFee)
                     {
-                        <span class="mud-text-secondary">Set the expense ratio to see 10/20/30-year drag.</span>
+                        <div class="fees-total" data-testid="fee-drag-annual-fee">
+                            @MoneyFormatter.FormatNumber(_model!.AnnualFee) <small>@_currency.ShortName a year</small>
+                        </div>
                     }
                     else
                     {
-                        @foreach (var projection in ComputedProjections)
-                        {
-                            <div class="fee-drag-card__projection" data-testid="@($"fee-drag-projection-{projection.Years}")">
-                                <MudText Class="mud-text-secondary" Typo="Typo.caption">@projection.Years years</MudText>
-                                <MudText Typo="Typo.body1">@FormatCurrency(projection.CumulativeFeeCost)</MudText>
-                                <MudText Class="mud-text-secondary" Typo="Typo.caption">estimated drag</MudText>
-                            </div>
-                        }
+                        <div class="fees-unknown" data-testid="fee-drag-unknown">No fund has a known fee</div>
+                    }
+                }
+            </div>
+
+            @if (_isLoading)
+            {
+                <div class="fees-list" data-testid="fee-drag-loading"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="190px" Class="rounded" /></div>
+                <div class="fees-long"><MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="58px" Class="rounded" /></div>
+            }
+            else if (ShowsFunds)
+            {
+                <ul class="fees-list" tabindex="0" aria-label="Funds, most expensive first">
+                    @foreach (var fund in _model!.Funds)
+                    {
+                        <li class="fees-row" @key="fund.ListingId" data-testid="fee-drag-fund">
+                            <span class="fees-fund">
+                                <span class="fees-name" title="@fund.Name">@fund.Name</span>
+                                <small>@Describe(fund)</small>
+                            </span>
+                            @if (fund.ExpenseRatio is null)
+                            {
+                                <span class="fees-missing">Fee unknown</span>
+                            }
+                            else
+                            {
+                                <span class="fees-track" aria-hidden="true"><i style="@BarStyle(fund)"></i></span>
+                                <b>@MoneyFormatter.FormatNumber(fund.AnnualFee)</b>
+                            }
+                        </li>
+                    }
+                </ul>
+                <div class="fees-long">
+                    @if (HasKnownFee)
+                    {
+                        <div class="fees-long-figure" data-testid="fee-drag-long-term">
+                            <span>Missing after @FeeDragCardModel.Years years</span>
+                            <b>@MoneyFormatter.FormatNumber(_model.MissingAfterYears) <small>@_currency.ShortName</small></b>
+                        </div>
+                    }
+                    <p data-testid="fee-drag-note">@Note</p>
+                </div>
+            }
+            else
+            {
+                <div class="fees-message">
+                    @if (_hasError)
+                    {
+                        <div class="fees-message" role="alert" data-testid="fee-drag-error">
+                            <b>This card did not load.</b>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="LoadFeeDragDataAsync">Try again</MudButton>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="fees-message" data-testid="fee-drag-empty">
+                            <b>No funds to show</b>
+                            <span>Buy an ETF to see what it costs you each year.</span>
+                            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/Transactions?dialog=add-entry&amp;kind=investment">Add transaction</MudButton>
+                        </div>
                     }
                 </div>
-
-                <div class="fee-drag-card__footer">
-                    <span>@_analysis.TotalHoldingsCount ETF holding@(_analysis.TotalHoldingsCount == 1 ? "" : "s")</span>
-                    <span>Avg TER @(IsFeeUnknown ? _unknownValue : FormatPercentage(_analysis.WeightedExpenseRatio))</span>
-                </div>
-            </div>
-        }
-    </MudCardContent>
+            }
+        </div>
+    </div>
 </MudCard>
