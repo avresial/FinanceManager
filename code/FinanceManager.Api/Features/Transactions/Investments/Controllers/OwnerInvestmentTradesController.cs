@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Transactions.Shared.Validation;
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Transactions.Investments;
@@ -178,11 +179,6 @@ public class OwnerInvestmentTradesController(
         }
     }
 
-    private async Task<bool> AreLabelsValid(IReadOnlyCollection<int>? ids, CancellationToken cancellationToken)
-    {
-        if (ids is null || ids.Count == 0) return true;
-        var available = new HashSet<int>();
-        await foreach (var label in labelsRepository.GetLabels(cancellationToken)) available.Add(label.Id);
-        return ids.All(available.Contains);
-    }
+    private async Task<bool> AreLabelsValid(IReadOnlyCollection<int>? ids, CancellationToken cancellationToken) =>
+        await OwnerEntryRequestValidation.ResolveLabels(labelsRepository, ids, cancellationToken) is not null;
 }
