@@ -281,6 +281,8 @@ public sealed class InvestmentBenchmarkServiceTests : IDisposable
 
         Assert.Equal(1_650m, oneDay[today], 6); // 1,000 × 60/40 × 0.22/0.20
         Assert.Equal(oneDay[today], month[today]);
+        // A single lookup would remember that today's rate was missing.
+        _exchange.Verify(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), today, It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

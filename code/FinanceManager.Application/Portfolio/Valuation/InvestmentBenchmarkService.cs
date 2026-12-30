@@ -101,7 +101,7 @@ internal class InvestmentBenchmarkService(
         foreach (var currency in days.Select(day => QuoteOn(day).Currency).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (string.Equals(currency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase)) continue;
-            ratesByCurrency[currency] = await LoadRatesAsync(new Currency(0, currency, currency), targetCurrency, days, today, ct);
+            ratesByCurrency[currency] = await LoadRatesAsync(new Currency(0, currency, currency), targetCurrency, days, rangeStart, today, ct);
         }
 
         Dictionary<DateTime, decimal> levels = [];
@@ -130,9 +130,10 @@ internal class InvestmentBenchmarkService(
     // The rate for each day is the latest one published on it or in the closed days before it. That depends on the day alone, never on
     // the other days asked for, so it is the same in every range; a day without one is left out. Days after today use today's rate.
     // One read covers a run of days whose closed days before them touch. It then only asks for days that may be needed anyway, so
-    // purchases far apart never make the providers send all the days between them. A day on its own is looked up alone.
-    private async Task<Dictionary<DateTime, decimal>> LoadRatesAsync(Currency from, Currency to, SortedSet<DateTime> days, DateTime today,
-        CancellationToken ct)
+    // purchases far apart never make the providers send all the days between them. A past purchase on its own is looked up alone; a
+    // shown day never is, because that lookup remembers for a while that today's rate was missing.
+    private async Task<Dictionary<DateTime, decimal>> LoadRatesAsync(Currency from, Currency to, SortedSet<DateTime> days, DateTime rangeStart,
+        DateTime today, CancellationToken ct)
     {
         Dictionary<DateTime, decimal?> published = [];
         var known = days.Where(day => day <= today).ToList();
@@ -140,7 +141,7 @@ internal class InvestmentBenchmarkService(
         {
             last = first;
             while (last + 1 < known.Count && (known[last + 1] - known[last]).Days <= _closedDays + 1) last++;
-            if (last == first) continue;
+            if (last == first && known[first] < rangeStart) continue;
 
             for (var day = known[first]; day <= known[last]; day = day.AddDays(1)) published[day] = null;
             foreach (var (date, value) in await currencyExchangeService.GetExchangeRateAsync(from, to, known[first], known[last], ct))
