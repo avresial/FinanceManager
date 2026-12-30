@@ -113,7 +113,7 @@ public class InvestmentPriceProviderTests
             ? await CreateSut().GetStoredPricesInTargetCurrencyAsync(requests, _usd, TestContext.Current.CancellationToken)
             : await CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, _priceQuoteRepository.BestFirstReads);
+        Assert.Equal(nativeOnly ? 0 : 1, _priceQuoteRepository.BestFirstReads); // Never the whole history between the days.
         Assert.Equal(requests.Length, prices.Count);
         // Two sources that are not enabled tie on 7 June: the one saved first counts.
         Assert.Equal(120m, prices[(10, requests[2].Item2)]);

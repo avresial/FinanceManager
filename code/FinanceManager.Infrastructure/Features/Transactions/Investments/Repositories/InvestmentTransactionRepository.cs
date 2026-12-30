@@ -304,9 +304,10 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
                     RETURNING t."Id" AS "Value"
                     """).ToListAsync(cancellationToken);
             }
-            catch (PostgresException ex) when (IsInvalidPrice(ex))
+            catch (PostgresException ex) when (IsInvalidPrice(ex) || ex.SqlState == PostgresErrorCodes.DeadlockDetected)
             {
-                // A data error (such as numeric overflow) rejected the entire statement. Isolate the offending row below.
+                // A price that does not fit, or another page saving the same trades in a different order, rejected the entire
+                // statement. Single updates below isolate the row and hold no locks between them.
             }
 
             if (saved is not null)
