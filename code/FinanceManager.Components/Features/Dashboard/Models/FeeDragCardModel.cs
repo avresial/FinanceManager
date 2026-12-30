@@ -12,16 +12,16 @@ public sealed record FeeDragCardModel(decimal AnnualFee, decimal MissingAfterYea
         analysis.AnnualFeeCost,
         Math.Round(analysis.Holdings.Sum(MissingFrom), 2, MidpointRounding.AwayFromZero),
         [.. analysis.Holdings
-            .OrderByDescending(holding => holding.ExpenseRatio.HasValue)
-            .ThenByDescending(holding => holding.AnnualFeeCost)
-            .ThenBy(holding => holding.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(holding => holding.ListingId)
             .Select(holding => new FeeDragFundModel(
-                holding.ListingId, holding.Ticker, holding.Name, holding.ExpenseRatio, holding.AnnualFeeCost))]);
+                holding.ListingId, holding.Ticker, holding.Name, holding.ExpenseRatio, holding.AnnualFeeCost, holding.Value is null))
+            .OrderByDescending(fund => fund.HasKnownCost)
+            .ThenByDescending(fund => fund.AnnualFee)
+            .ThenBy(fund => fund.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(fund => fund.ListingId)]);
 
     // Today's value grown without the fee, less the same value grown with it.
-    private static decimal MissingFrom(FeeDragHolding holding) => holding.ExpenseRatio is decimal ratio
-        ? holding.Value * (Grown(YearlyGrowth) - Grown(YearlyGrowth - ratio))
+    private static decimal MissingFrom(FeeDragHolding holding) => holding.Value is decimal value && holding.ExpenseRatio is decimal ratio
+        ? value * (Grown(YearlyGrowth) - Grown(YearlyGrowth - ratio))
         : 0m;
 
     private static decimal Grown(decimal rate) => (decimal)Math.Pow((double)Math.Max(0m, 1m + rate), Years);
