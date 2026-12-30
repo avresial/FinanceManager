@@ -1,9 +1,14 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Portfolio.Dividends;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace FinanceManager.Tests.Unit.Application.Services;
@@ -13,7 +18,45 @@ public class DividendPaymentServiceTests
 {
     private readonly Mock<IDividendPaymentRepository> _payments = new();
     private readonly Mock<ICurrencyRepository> _currencies = new();
-    private DividendPaymentService Service => new(_payments.Object, _currencies.Object);
+    private readonly Mock<IUserRepository> _users = new();
+    private readonly Mock<ICurrencyExchangeService> _exchange = new(MockBehavior.Strict);
+    private readonly Mock<TimeProvider> _clock = new();
+    private DividendPaymentService Service => new(_payments.Object, _currencies.Object, _users.Object,
+        new MoneyFlowRateCache(_exchange.Object), _clock.Object, NullLogger<DividendPaymentService>.Instance);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstPage_UsesOnlyThisYearAndKnownPaymentDayRates(bool knownTarget)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _clock.Setup(x => x.GetUtcNow()).Returns(first.AddDays(2));
+        _payments.Setup(x => x.GetHistory(1, 1, 1, ct)).ReturnsAsync(new DividendPaymentPage([], 10, 1, 1));
+        _payments.Setup(x => x.GetDailyTotals(1, new(2026, 1, 1), new(2026, 1, 3), ct)).ReturnsAsync(
+        [
+            new(new(2026, 1, 1), "USD", 20, 2),
+            new(new(2026, 1, 2), "USD", 5, 1),
+            new(new(2026, 1, 3), "USD", 10, 1),
+            new(new(2026, 1, 3), "PLN", 9, 1),
+            new(new(2026, 1, 3), "XYZ", 100, 1),
+            new(new(2026, 1, 3), "EUR", 100, 1)
+        ]);
+        _users.Setup(x => x.GetUser(1)).ReturnsAsync(new User { Login = "owner", CreationDate = first, PreferredCurrencyId = 42 });
+        if (knownTarget) _currencies.Setup(x => x.GetCurrency(42, ct)).ReturnsAsync(DefaultCurrency.PLN);
+        _currencies.Setup(x => x.GetByCode("PLN", ct)).ReturnsAsync(DefaultCurrency.PLN);
+        var euro = new Currency(2, "EUR", "€");
+        _currencies.Setup(x => x.GetByCode("EUR", ct)).ReturnsAsync(euro);
+        _exchange.Setup(x => x.GetExchangeRateAsync(euro, DefaultCurrency.PLN, first, first.AddDays(2), ct)).ThrowsAsync(new HttpRequestException());
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first, first.AddDays(2), ct))
+            .ReturnsAsync([(first.AddDays(1), 4m), (first.AddDays(2), 5m)]);
+
+        var result = await Service.GetHistory(1, 1, 1, ct);
+
+        Assert.Equal(knownTarget ? new DividendYearTotal(2026, 79, "PLN", 4) : new DividendYearTotal(2026, 0, null, 7), result.YearTotal);
+        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first, first.AddDays(2), ct), knownTarget ? Times.Once() : Times.Never());
+    }
+
     public DividendPaymentServiceTests()
     {
         _currencies.Setup(x => x.GetByCode("USD", It.IsAny<CancellationToken>())).ReturnsAsync(new Currency(1, "USD", "$"));

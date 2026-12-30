@@ -34,7 +34,7 @@
                         case "holdings":
                             <InvestmentHoldingsCardContainer AsOf="@EndDate" Height="@DashboardCardGrid.CardHeight" RefreshingChanged="SetHoldingsRefreshing" />
                             break;
-                        case "dividends":
+                        case "dividends" when _displayCurrency is not null:
                             <DividendPaymentHistory Height="@DashboardCardGrid.CardHeight" DefaultCurrency="@_displayCurrency" />
                             break;
                         case "investment-earnings":

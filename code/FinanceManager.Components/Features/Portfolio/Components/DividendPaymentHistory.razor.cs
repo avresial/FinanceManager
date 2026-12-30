@@ -1,15 +1,15 @@
-using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
+using FinanceManager.Components.Features.Portfolio.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Dashboard.Dtos;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
-using System.Globalization;
 
 namespace FinanceManager.Components.Features.Portfolio.Components;
 
@@ -18,29 +18,30 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     [Parameter] public string? Height { get; set; }
     [Parameter] public string DefaultCurrency { get; set; } = string.Empty;
     [Inject] public required DividendPaymentHttpClient DividendPaymentHttpClient { get; set; }
-    [Inject] public required CurrencyHttpClient CurrencyHttpClient { get; set; }
+    [Inject] public required ILoginService Login { get; set; }
+    [Inject] public required ISnapshotRefreshCoordinator Coordinator { get; set; }
+    [Inject] public required TransactionsSnapshotStore TransactionsSnapshots { get; set; }
     [Inject] public required StatusMessages Messages { get; set; }
     // Publishes that holdings or dividends changed, so the navigation menu re-evaluates its cached "Assets" link.
     [Inject] public required TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; }
     private const int _historyPageSize = 20;
     private readonly RefreshVersionGate _historyGate = new();
-    private CancellationTokenSource _lifetime = new();
+    private readonly CancellationTokenSource _lifetime = new();
     private List<DividendPaymentDto> _payments = [];
-    private List<DividendHoldingOption> _holdings = [];
-    private List<string> _availableCurrencies = [];
+    private DividendYearTotal? _total;
+    private bool _refreshing;
     private bool _isLoading;
     private bool _isHistoryLoading;
     private int _historyPage = 1;
     private bool _hasMore;
     private string? _error;
     private bool _editVisible;
-    private bool _isDisposed;
     private DividendPaymentDto? _editingPayment;
     private bool _savingEdit;
     private MudButton? _recordButton;
     // One-shot focus move, applied after the render that makes the target available.
     private bool _focusRecordButton;
-    private bool Busy => _isLoading || _isHistoryLoading || _savingEdit;
+    private bool Busy => _refreshing || _isHistoryLoading || _savingEdit;
 
     // The same payments are on the Transactions page, so one deleted there is gone here too.
     private List<DividendPaymentDto> Payments => [.. _payments.Where(payment => !Messages.IsDeleted(KeyOf(payment)))];
@@ -48,8 +49,15 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     protected override Task OnInitializedAsync()
     {
         Messages.Changed += Refresh;
+        TransactionDataSynchronizationService.TransactionsChanged += TransactionsChanged;
         return ReloadHistoryAsync();
     }
+
+    private void TransactionsChanged() => _ = InvokeAsync(async () =>
+    {
+        await ReloadHistoryAsync();
+        StateHasChanged();
+    });
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -65,30 +73,56 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
     {
         var version = _historyGate.Claim();
         var ct = _lifetime.Token;
-        _isLoading = true;
+        _refreshing = _isLoading = true;
+        _payments.Clear();
+        _hasMore = false;
+        _total = null;
         _isHistoryLoading = false;
         _error = null;
         try
         {
-            var pageTask = DividendPaymentHttpClient.GetHistoryPageAsync(1, _historyPageSize, ct);
-            var holdingsTask = DividendPaymentHttpClient.GetHoldingsAsync(ct);
-            var currenciesTask = CurrencyHttpClient.GetAll(ct);
-            await Task.WhenAll(pageTask, holdingsTask, currenciesTask);
-            if (ct.IsCancellationRequested || !_historyGate.IsCurrent(version)) return;
-            var page = await pageTask;
-            _payments = [.. page.Items];
-            _holdings = [.. await holdingsTask];
-            _availableCurrencies = (await currenciesTask).Select(x => x.ShortName)
-                .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
-            _historyPage = page.Page;
-            _hasMore = (long)page.Page * page.PageSize < page.TotalCount;
+            var user = await Login.GetLoggedUser();
+            if (!_historyGate.IsCurrent(version)) return;
+            if (user is null)
+            {
+                _error = "Could not load dividend payments.";
+                return;
+            }
+            var started = DateTime.UtcNow;
+            var key = $"dividend-payments:v1:{user.UserId}:{DefaultCurrency}";
+            var result = await Coordinator.RunAsync(new SnapshotRefreshRequest<PortfolioCardSnapshot<DividendPaymentPage>, DividendPaymentPage>
+            {
+                Key = key,
+                Gate = _historyGate,
+                ClaimedVersion = version,
+                ToModel = snapshot => snapshot.Scope == key && snapshot.Model is { Page: 1, Items: not null, YearTotal: DividendYearTotal total }
+                    && total.Year == started.Year && total.Currency == DefaultCurrency ? snapshot.Model : null,
+                CanPaintSnapshotAsync = async snapshot => await TransactionsSnapshots.GetLastChangeAsync(user.UserId) is not DateTime changed
+                    || snapshot.FetchedAtUtc > changed,
+                FetchAsync = async () => await DividendPaymentHttpClient.GetHistoryPageAsync(1, _historyPageSize, ct),
+                ToSnapshot = page => new() { Scope = key, Model = page, FetchedAtUtc = started },
+                OnSnapshotPainted = Paint,
+                OnRefreshed = Paint
+            });
+            if (_historyGate.IsCurrent(version) && result.Error is not null) _error = "Could not load dividend payments.";
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception)
         {
-            if (_historyGate.IsCurrent(version)) _error = "Could not load dividend payments. Retry to refresh the history and available holdings.";
+            if (_historyGate.IsCurrent(version)) _error = "Could not load dividend payments.";
         }
-        finally { if (_historyGate.IsCurrent(version)) _isLoading = false; }
+        finally { if (_historyGate.IsCurrent(version)) _refreshing = _isLoading = false; }
+    }
+
+    private Task Paint(DividendPaymentPage page)
+    {
+        _payments = [.. page.Items];
+        _total = page.YearTotal;
+        _historyPage = page.Page;
+        _hasMore = (long)page.Page * page.PageSize < page.TotalCount;
+        _isLoading = false;
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     private async Task LoadOlderPaymentsAsync()
@@ -108,7 +142,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
             _hasMore = (long)page.Page * page.PageSize < page.TotalCount;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception) { if (_historyGate.IsCurrent(version)) _error = "Could not load older dividend payments. Retry to refresh the history."; }
+        catch (Exception) { if (_historyGate.IsCurrent(version)) _error = "Could not load older dividend payments."; }
         finally { if (_historyGate.IsCurrent(version)) _isHistoryLoading = false; }
     }
 
@@ -133,19 +167,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
         if (args.Key == "Escape") CloseEdit();
     }
 
-    // The header names what the card holds; the total is only honest while every payment is loaded, and each currency keeps its own sum.
-    private string Subtitle
-    {
-        get
-        {
-            var payments = Payments;
-            if (_isLoading || payments.Count == 0) return "Cash received from your holdings";
-            if (_hasMore) return "Latest payments";
-            var totals = payments.GroupBy(x => x.Currency, StringComparer.OrdinalIgnoreCase).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
-                .Select(x => MoneyFormatter.Format(x.Sum(p => p.Amount), x.Key));
-            return $"{(payments.Count == 1 ? "1 payment" : $"{payments.Count} payments")} · total {string.Join(" · ", totals)}";
-        }
-    }
+    private bool UpdatingTotal => _payments.Any(p => p.PaymentDate.Year == _total?.Year && Messages.IsDeleted(KeyOf(p)));
 
     private void CloseEdit()
     {
@@ -154,9 +176,10 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
         _editingPayment = null;
         _focusRecordButton = true;
     }
+
     // Keep the ledger's accepted precision while retaining the usual two decimal places for whole amounts.
     private static string FormatCashReceived(DividendPaymentDto payment) =>
-        $"{payment.Amount.ToString("#,##0.00######", CultureInfo.InvariantCulture)} {payment.Currency}";
+        MoneyFormatter.FormatPrecise(payment.Amount, payment.Currency);
 
     private async Task OnDividendSavedAsync()
     {
@@ -164,23 +187,17 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
         _editingPayment = null;
         _focusRecordButton = true;
         await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-        await ReloadHistoryAsync();
     }
 
-    private void Delete(DividendPaymentDto payment)
+    private void Delete()
     {
-        if (Busy) return;
+        if (Busy || _editingPayment is not DividendPaymentDto payment) return;
+        CloseEdit();
         Messages.Delete(KeyOf(payment), $"{payment.Ticker} dividend", async () =>
         {
             await DividendPaymentHttpClient.DeleteAsync(payment.Id);
             return null;
-        }, async () =>
-        {
-            await TransactionDataSynchronizationService.NotifyTransactionsChangedAsync();
-            if (_isDisposed) return;
-            await ReloadHistoryAsync();
-            await InvokeAsync(StateHasChanged);
-        });
+        }, TransactionDataSynchronizationService.NotifyTransactionsChangedAsync);
     }
 
     private static string KeyOf(DividendPaymentDto payment) => TransactionHistoryItem.KeyOf(TransactionKind.Dividend, payment.Id);
@@ -189,7 +206,7 @@ public partial class DividendPaymentHistory : ComponentBase, IDisposable
 
     public void Dispose()
     {
-        _isDisposed = true;
+        TransactionDataSynchronizationService.TransactionsChanged -= TransactionsChanged;
         Messages.Changed -= Refresh;
         _historyGate.Claim();
         _lifetime.Cancel();

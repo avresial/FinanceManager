@@ -1,18 +1,69 @@
+using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Portfolio.Dividends.Repositories;
+using Microsoft.Extensions.Logging;
 
 namespace FinanceManager.Application.Portfolio.Dividends;
 
 public sealed class DividendPaymentService(IDividendPaymentRepository payments,
-    ICurrencyRepository currencies)
+    ICurrencyRepository currencies, IUserRepository users, MoneyFlowRateCache rates,
+    TimeProvider clock, ILogger<DividendPaymentService> logger)
 {
     public async Task<DividendPaymentPage> GetHistory(int userId, int page, int pageSize, CancellationToken ct = default)
     {
         if (page < 1 || pageSize is < 1 or > 50 || page > int.MaxValue / pageSize)
             throw new ArgumentException("Page must be positive and page size must be between 1 and 50.");
-        return await payments.GetHistory(userId, page, pageSize, ct);
+        var history = await payments.GetHistory(userId, page, pageSize, ct);
+        return page == 1 ? history with { YearTotal = await GetYearTotal(userId, ct) } : history;
+    }
+
+    private async Task<DividendYearTotal> GetYearTotal(int userId, CancellationToken ct)
+    {
+        var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var first = new DateOnly(today.Year, 1, 1);
+        var days = await payments.GetDailyTotals(userId, first, today, ct);
+        var user = await users.GetUser(userId);
+        var target = user is null ? null : await currencies.GetCurrency(user.PreferredCurrencyId, ct);
+        if (target is null) return new(today.Year, 0m, null, days.Sum(x => x.Count));
+
+        var (to, targetScale) = MoneyFlowConversion.ToMajor(target);
+        decimal total = 0;
+        var excluded = 0;
+        foreach (var group in days.GroupBy(x => x.Currency, StringComparer.OrdinalIgnoreCase))
+        {
+            var currency = await currencies.GetByCode(group.Key, ct);
+            if (currency is null)
+            {
+                excluded += group.Sum(x => x.Count);
+                continue;
+            }
+
+            var (from, scale) = MoneyFlowConversion.ToMajor(currency);
+            Dictionary<DateTime, decimal> series;
+            try
+            {
+                // A later quote cannot price an earlier payment. Carry only previously known rates.
+                series = await rates.GetAsync(from, to, first.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+                    today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), ct, fillBeforeFirstRate: false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Dividend rates unavailable for {Currency} to {Target}", group.Key, to.ShortName);
+                excluded += group.Sum(x => x.Count);
+                continue;
+            }
+
+            foreach (var day in group)
+            {
+                if (series.TryGetValue(day.Date.ToDateTime(TimeOnly.MinValue), out var rate))
+                    total += day.Amount * rate * scale / targetScale;
+                else excluded += day.Count;
+            }
+        }
+        return new(today.Year, total, target.ShortName, excluded);
     }
 
     private static void RequirePayment(DividendPayment payment, int userId)
