@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Dashboard.Models;
+using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
@@ -27,6 +28,7 @@ public partial class InvestmentEarningsCardContainer
 
     [Inject] public required ISnapshotRefreshCoordinator Coordinator { get; set; }
     [Inject] public required AssetsHttpClient AssetsHttpClient { get; set; }
+    [Inject] public required AssetsPageCardsRequestCoordinator AssetsRequests { get; set; }
     [Inject] public required ILoginService LoginService { get; set; }
     [Inject] public required ISettingsService SettingsService { get; set; }
     [Inject] public required ILogger<InvestmentEarningsCardContainer> Logger { get; set; }
@@ -107,7 +109,13 @@ public partial class InvestmentEarningsCardContainer
 
     private async Task<InvestmentEarningsCardModel> FetchAsync(int userId, Currency currency, DateTime start, DateTime end)
     {
-        var attribution = AssetsHttpClient.GetReturnAttribution(userId, currency, start, end);
+        var attribution = AssetsRequests.GetFreshAttributionAsync(new()
+        {
+            UserId = userId,
+            CurrencyId = currency.Id,
+            StartDateTime = start,
+            EndDateTime = end,
+        });
         var periodReturn = GetOptionalAsync(AssetsHttpClient.GetTimeWeightedReturn(userId, currency, start, end));
         var yearlyReturn = InvestmentEarningsCardModel.ShowsYearlyReturn(start, end)
             ? GetOptionalAsync(AssetsHttpClient.GetMoneyWeightedReturn(userId, currency, start, end))

@@ -11,11 +11,11 @@ namespace FinanceManager.Application.MoneyFlow.Balances;
 /// </summary>
 public sealed class MoneyFlowRateCache(ICurrencyExchangeService exchangeService)
 {
-    private readonly ConcurrentDictionary<(string From, string To, DateTime Start, DateTime End), Lazy<Task<Dictionary<DateTime, decimal>>>> _series = [];
+    private readonly ConcurrentDictionary<(string From, string To, DateTime Start, DateTime End, bool FillBeforeFirstRate), Lazy<Task<Dictionary<DateTime, decimal>>>> _series = [];
 
     /// <summary>The <see cref="CurrencyRateSeries"/> for the pair and range, loaded on first use.</summary>
-    public Task<Dictionary<DateTime, decimal>> GetAsync(Currency from, Currency to, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
+    public Task<Dictionary<DateTime, decimal>> GetAsync(Currency from, Currency to, DateTime start, DateTime end, CancellationToken cancellationToken = default, bool fillBeforeFirstRate = true) =>
         _series.GetOrAdd(
-            (from.ShortName.Trim().ToUpperInvariant(), to.ShortName.Trim().ToUpperInvariant(), start.Date, end.Date),
-            _ => new Lazy<Task<Dictionary<DateTime, decimal>>>(() => CurrencyRateSeries.LoadAsync(exchangeService, from, to, start, end, cancellationToken))).Value;
+            (from.ShortName.Trim().ToUpperInvariant(), to.ShortName.Trim().ToUpperInvariant(), start.Date, end.Date, fillBeforeFirstRate),
+            _ => new Lazy<Task<Dictionary<DateTime, decimal>>>(() => CurrencyRateSeries.LoadAsync(exchangeService, from, to, start, end, cancellationToken, fillBeforeFirstRate))).Value;
 }

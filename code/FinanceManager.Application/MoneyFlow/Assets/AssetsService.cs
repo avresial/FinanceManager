@@ -76,6 +76,8 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
                     totals[date] = total = new TimeSeriesModel(date, 0m);
                 total.Value += point.Value;
                 total.IsPriced &= point.IsPriced;
+                if (point.MissingBonds.Count > 0)
+                    total.MissingBonds = [.. total.MissingBonds.Concat(point.MissingBonds).Distinct()];
             }
         }
         if (totals.Count == 0) return [];
@@ -88,7 +90,7 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
             closingBalances.Add((date, last));
         }
         return TimeBucketService.Get(closingBalances).OrderByDescending(b => b.Date)
-            .Select(b => new TimeSeriesModel(b.Date, b.Objects[^1].Value) { IsPriced = b.Objects[^1].IsPriced }).ToList();
+            .Select(b => new TimeSeriesModel(b.Date, b.Objects[^1].Value) { IsPriced = b.Objects[^1].IsPriced, MissingBonds = b.Objects[^1].MissingBonds }).ToList();
     }
 
     public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate)

@@ -72,8 +72,8 @@ public class DashboardQueryService(
         cancellationToken.ThrowIfCancellationRequested();
         HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
         var balanceCalculator = balanceService as BalanceService;
-        var netCashFlow = await (balanceCalculator?.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cashReads)
-            ?? balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies));
+        var netCashFlow = await (balanceCalculator?.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken, cashReads)
+            ?? balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken));
         var closingBalance = await (balanceCalculator?.GetClosingBalance(userId, currency, start, end, skippedClosingBalance, cancellationToken, cashReads)
             ?? balanceService.GetClosingBalance(userId, currency, start, end, skippedClosingBalance, cancellationToken));
         var liabilitiesCalculator = liabilitiesService as LiabilitiesService;
@@ -81,11 +81,12 @@ public class DashboardQueryService(
             ?? liabilitiesService.GetEndLiabilitiesPerType(userId, start, end)).ToListAsync(cancellationToken);
         var liabilitiesPerPosition = await (liabilitiesCalculator?.GetEndLiabilitiesPerPosition(userId, end, cashReads)
             ?? liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end)).ToListAsync(cancellationToken);
-        var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end);
+        var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end, cancellationToken);
         var assets = await (assetsService is AssetsService assetsCalculator
             ? assetsCalculator.GetEndAssetsDistribution(userId, currency, end, cancellationToken, cashReads)
             : assetsService.GetEndAssetsDistribution(userId, currency, end, cancellationToken));
-        var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end);
+        var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         return new DashboardOverviewDto
         {

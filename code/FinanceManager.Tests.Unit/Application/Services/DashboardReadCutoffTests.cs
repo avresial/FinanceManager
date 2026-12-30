@@ -57,8 +57,10 @@ public class DashboardReadCutoffTests
             assets.Object, liabilities.Object, Mock.Of<IExpenseDistributionService>(), currencies.Object);
         var services = new ServiceCollection();
         services.AddHybridCache();
+        services.AddScoped<DashboardQueryService>(_ => inner);
         using var provider = services.BuildServiceProvider();
-        var service = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>());
+        var service = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>(),
+            provider.GetRequiredService<IServiceScopeFactory>());
         for (var visit = 0; visit < 2; visit++)
         {
             var result = await service.GetOverview(1, currency.Id, start, end, TestContext.Current.CancellationToken);

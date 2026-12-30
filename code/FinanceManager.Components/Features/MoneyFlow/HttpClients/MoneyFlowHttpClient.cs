@@ -76,11 +76,27 @@ public class MoneyFlowHttpClient(HttpClient httpClient)
         foreach (var r in results) yield return r;
     }
 
+    public async Task<List<InvestmentRate>> GetMonthlyInvestmentRate(int userId, Currency currency, DateTime start, DateTime end, CancellationToken cancellationToken = default)
+    {
+        var results = await httpClient.GetFromJsonAsync<List<InvestmentRate>>(
+            $"{httpClient.BaseAddress}api/MoneyFlow/GetMonthlyInvestmentRate?userId={userId}&currencyId={currency.Id}&start={start:O}&end={end:O}",
+            cancellationToken);
+        return results ?? throw new JsonException("The investment-rate response body was null.");
+    }
+
     public async IAsyncEnumerable<SavingsRate> GetSavingsRate(int userId, Currency currency, DateTime start, DateTime end)
     {
         var results = await httpClient.GetFromJsonAsync<List<SavingsRate>>($"{httpClient.BaseAddress}api/MoneyFlow/GetSavingsRate?userId={userId}&currencyId={currency.Id}&start={start:O}&end={end:O}");
         if (results is null) throw new JsonException("The savings-rate response body was null.");
         foreach (var rate in results) yield return rate;
+    }
+
+    public async Task<List<SavingsRate>> GetMonthlySavingsRate(int userId, Currency currency, DateTime start, DateTime end, CancellationToken cancellationToken = default)
+    {
+        var results = await httpClient.GetFromJsonAsync<List<SavingsRate>>(
+            $"{httpClient.BaseAddress}api/MoneyFlow/GetMonthlySavingsRate?userId={userId}&currencyId={currency.Id}&start={start:O}&end={end:O}",
+            cancellationToken);
+        return results ?? throw new JsonException("The savings-rate response body was null.");
     }
 
     private async Task<(List<TimeSeriesModel> Series, List<string> SkippedCurrencies)> GetTimeSeriesSummary(

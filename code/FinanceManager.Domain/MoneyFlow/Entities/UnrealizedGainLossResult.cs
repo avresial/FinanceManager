@@ -10,4 +10,7 @@ public record UnrealizedGainLossResult(
     decimal UnrealizedGainLossPercent,
     DateTime AsOfDate,
     int ExcludedInstrumentsCount,
-    int UnpricedInstrumentsCount = 0);
+    int UnpricedInstrumentsCount = 0)
+{
+    public string? MissingBondNames { get; init; }
+}

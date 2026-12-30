@@ -8,8 +8,11 @@ window.financeManager.downloadFileFromBase64 = function (fileName, contentType, 
         byteNumbers[i] = byteCharacters.charCodeAt(i);
     }
 
-    const byteArray = new Uint8Array(byteNumbers);
-    const blob = new Blob([byteArray], { type: contentType });
+    window.financeManager.downloadFileFromBytes(fileName, contentType, new Uint8Array(byteNumbers));
+};
+
+window.financeManager.downloadFileFromBytes = function (fileName, contentType, bytes) {
+    const blob = new Blob([bytes], { type: contentType });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
