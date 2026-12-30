@@ -2,6 +2,7 @@ using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Entities;
 using FinanceManager.Domain.Transactions.Bonds.Repositories;
+using FinanceManager.Domain.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Transactions.Shared;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 
@@ -17,7 +18,8 @@ internal sealed record PortfolioBondInputs(
     OwnerLedgerWalk Walk,
     IReadOnlyDictionary<int, BondDetails> Details,
     PooledBondValuation Valuation,
-    DateTime EndInstant)
+    DateTime EndInstant,
+    IReadOnlyList<string> MissingBonds)
 {
     public bool IsEmpty => Range.IsEmpty;
 
@@ -43,8 +45,47 @@ internal sealed record PortfolioBondInputs(
         var range = await bondTransactionReader.GetValueRange(
             userId, DateTime.SpecifyKind(startDate.Date, DateTimeKind.Utc), endInstant, cancellationToken);
         var walk = OwnerLedgerWalk.ForBonds(range);
-        var details = await bondDashboardContext.LoadReferencedDetailsAsync(walk.PartitionIds, cancellationToken);
-        return new(range, walk, details, new PooledBondValuation(bondDashboardContext, DateOnly.FromDateTime(endDate)), endInstant);
+        var loaded = await bondDashboardContext.LoadReferencedDetailsAsync(walk.PartitionIds, cancellationToken);
+        var details = new Dictionary<int, BondDetails>();
+        HashSet<int> omitted = [];
+        var endDay = DateOnly.FromDateTime(endDate);
+
+        // A sale needs the accrued price on its posting day, even for a bond fully sold before the end.
+        var lastSales = range.Points.Where(point => point.ValueChange < 0m)
+            .GroupBy(point => point.PartitionId)
+            .ToDictionary(group => group.Key, group => group.Max(point => point.PostingDate));
+        foreach (var id in walk.PartitionIds)
+        {
+            if (!loaded.TryGetValue(id, out var bond)) continue; // HasAllDetails must still fail.
+            var ending = walk.PositionAt(id, endInstant);
+            var heldAtEnd = ending is { Value: > 0m };
+            var sold = lastSales.TryGetValue(id, out var sale);
+            if ((heldAtEnd || sold) && !new BondRateSchedule(bond).CanPriceThrough(heldAtEnd ? endDay : DateOnly.FromDateTime(sale)))
+                omitted.Add(id);
+            else
+                details.Add(id, bond);
+        }
+
+        // Remove whole partitions before any consumer builds cash flows, daily values or FX intervals.
+        if (omitted.Count > 0)
+        {
+            // Leave an oversold ledger invalid even when the same bond also lacks a rate.
+            var balances = range.Opening.Where(p => omitted.Contains(p.PartitionId)).ToDictionary(p => p.PartitionId, p => p.Value);
+            foreach (var point in range.Points.Where(p => omitted.Contains(p.PartitionId)))
+            {
+                var units = balances.GetValueOrDefault(point.PartitionId) + point.ValueChange;
+                if (units < 0m)
+                {
+                    omitted.Remove(point.PartitionId);
+                    details.Add(point.PartitionId, loaded[point.PartitionId]);
+                }
+                balances[point.PartitionId] = units;
+            }
+            range = range.For(walk.PartitionIds.Except(omitted).ToHashSet());
+            walk = OwnerLedgerWalk.ForBonds(range);
+        }
+        return new(range, walk, details, new PooledBondValuation(bondDashboardContext, endDay), endInstant,
+            [.. omitted.Select(id => loaded[id].Name).Distinct().Order(StringComparer.Ordinal)]);
     }
 
     /// <summary>

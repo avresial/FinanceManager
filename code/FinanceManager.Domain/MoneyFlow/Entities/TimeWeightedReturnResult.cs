@@ -7,5 +7,7 @@ public sealed record TimeWeightedReturnResult(
     DateTime StartDate,
     DateTime EndDate)
 {
+    public IReadOnlyList<string> MissingBonds { get; init; } = [];
+
     public bool IsAvailable => Status == TimeWeightedReturnStatus.Available && TotalReturn.HasValue;
 }

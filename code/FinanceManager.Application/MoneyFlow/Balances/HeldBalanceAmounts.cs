@@ -38,8 +38,13 @@ internal static class HeldBalanceAmounts
     }
 
     public static IReadOnlyList<string> AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
-        BondDashboardContext context, PooledBondValuation valuation)
+        BondDashboardContext context, PooledBondValuation valuation) =>
+        AddBonds(amounts, date, positions, context, valuation, out _);
+
+    public static IReadOnlyList<string> AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
+        BondDashboardContext context, PooledBondValuation valuation, out decimal principal)
     {
+        principal = 0m;
         List<string> missingBonds = [];
         var day = DateOnly.FromDateTime(date);
         foreach (var position in positions)
@@ -48,8 +53,12 @@ internal static class HeldBalanceAmounts
             var details = context.GetDetails(position.PartitionId);
             if (!valuation.TryValueOn(position, day, out var value))
                 missingBonds.Add(details.Name);
-            else if (value != 0m)
-                amounts.Add(new MoneyFlowAmount(date.Date, value, details.Currency));
+            else
+            {
+                principal += position.Value * details.UnitValue;
+                if (value != 0m)
+                    amounts.Add(new MoneyFlowAmount(date.Date, value, details.Currency));
+            }
         }
 
         return missingBonds;
