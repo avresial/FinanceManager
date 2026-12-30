@@ -71,7 +71,10 @@ public class SavingsRateService(
             {
                 if (!ratesByCurrencyId.TryGetValue(entry.CurrencyId, out var rates))
                 {
-                    rates = await rateCache.GetAsync(source, currency, period.FxStart, period.End, cancellationToken, fillBeforeFirstRate: false);
+                    var fx = monthly ? period : RateCalculationPeriod.Covering([.. entries
+                        .Where(item => item.CurrencyId == entry.CurrencyId && (item.ValueChange < 0 || item.LabelIds.Any(salaryIds.Contains)))
+                        .Select(item => item.PostingDate)]);
+                    rates = await rateCache.GetAsync(source, currency, fx.FxStart, fx.End, cancellationToken, fillBeforeFirstRate: false);
                     ratesByCurrencyId.Add(entry.CurrencyId, rates);
                 }
 

@@ -38,7 +38,7 @@ public class SavingsRateServiceTests
             .Add(DefaultCurrency.USD.Id, start, 10000m, [salary.Id])
             .Add(DefaultCurrency.USD.Id, start.AddDays(1), -7000m)
             .Add(DefaultCurrency.USD.Id, start.AddDays(2), -1000m, [investment.Id]);
-        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), end, It.IsAny<CancellationToken>()))
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), start.AddDays(2), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 4m), (start.AddDays(1), 4m), (start.AddDays(2), 4m)]);
 
         var result = Assert.Single(await _service.GetSavingsRate(1, DefaultCurrency.PLN, start, end, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));
@@ -50,8 +50,25 @@ public class SavingsRateServiceTests
         Assert.Equal(8000m, result.Left);
         Assert.Equal(0.3m, result.GetPercentage());
         // Batched into a single range lookup for USD -> PLN instead of per-entry point lookups.
-        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), end, It.IsAny<CancellationToken>()), Times.Once);
+        _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), start.AddDays(2), It.IsAny<CancellationToken>()), Times.Once);
         _exchange.Verify(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetSavingsRate_OpenEndedRange_LoadsRatesOnlyAroundTheForeignEntries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc);
+        var last = first.AddDays(10);
+        _ledger.Add(DefaultCurrency.PLN.Id, first.AddYears(-20), -1m)
+            .Add(DefaultCurrency.USD.Id, first, -100m)
+            .Add(DefaultCurrency.USD.Id, last, -50m);
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first.AddDays(-7), last, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(first, 4m)]);
+
+        var result = Assert.Single(await _service.GetSavingsRate(1, DefaultCurrency.PLN, DateTime.MinValue, DateTime.MaxValue, ct).ToListAsync(ct));
+
+        Assert.Equal(601m, result.Spending);
     }
 
     [Fact]
@@ -62,14 +79,13 @@ public class SavingsRateServiceTests
         var friday = new DateTime(2026, 7, 17, 0, 0, 0, DateTimeKind.Utc);
         var saturday = new DateTime(2026, 7, 18, 0, 0, 0, DateTimeKind.Utc);
         var sunday = new DateTime(2026, 7, 19, 0, 0, 0, DateTimeKind.Utc);
-        var monday = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
         var investment = new FinancialLabel { Id = 2, Name = "Investments", Classifications = [new() { Kind = FinancialLabelClassificationCatalog.SpendingNecessityKind, Value = FinancialLabelClassificationCatalog.InvestmentValue }] };
         _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { new FinancialLabel { Id = 1, Name = "Salary" }, investment }.ToAsyncEnumerable());
         _ledger.Add(DefaultCurrency.PLN.Id, saturday, 1000m, [1])
             .Add(DefaultCurrency.USD.Id, saturday, -100m)
             .Add(DefaultCurrency.USD.Id, sunday, -50m, [investment.Id]);
-        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), end, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([(friday, 4.10m), (monday, 4.20m)]);
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), sunday, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(friday, 4.10m)]);
 
         var result = Assert.Single(await _service.GetSavingsRate(1, DefaultCurrency.PLN, start, end, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));
 
@@ -168,7 +184,7 @@ public class SavingsRateServiceTests
         };
         _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>())).Returns(new[] { label }.ToAsyncEnumerable());
         _ledger.Add(DefaultCurrency.USD.Id, start, amount, [label.Id]);
-        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), end, It.IsAny<CancellationToken>()))
+        _exchange.Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, start.AddDays(-7), start, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await _service.GetSavingsRate(1, DefaultCurrency.PLN, start, end, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken));

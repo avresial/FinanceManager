@@ -74,9 +74,6 @@ public class InvestmentRateService(
         var firstTradeDate = DateOnly.FromDateTime(monthly ? period.Start : start);
         var lastTradeDate = DateOnly.FromDateTime(monthly ? period.End : end);
         var transactions = await investmentTransactionRepository.GetByUser(userId, firstTradeDate, lastTradeDate, cancellationToken);
-        var fxPeriod = new RateCalculationPeriod(
-            firstTradeDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
-            lastTradeDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
         Dictionary<string, Currency>? currencies = null;
         Dictionary<string, Dictionary<DateTime, decimal>> ratesByCode = new(StringComparer.OrdinalIgnoreCase);
 
@@ -97,7 +94,10 @@ public class InvestmentRateService(
                     if (!currencies.TryGetValue(code, out var source))
                         source = await currencyRepository.GetOrAdd(code, code, cancellationToken);
 
-                    rates = await rateCache.GetAsync(source, currency, fxPeriod.FxStart, fxPeriod.End, cancellationToken, fillBeforeFirstRate: false);
+                    var fx = monthly ? period : RateCalculationPeriod.Covering([.. transactions
+                        .Where(item => string.Equals(item.Currency.Trim(), code, StringComparison.OrdinalIgnoreCase))
+                        .Select(item => item.PostingDate)]);
+                    rates = await rateCache.GetAsync(source, currency, fx.FxStart, fx.End, cancellationToken, fillBeforeFirstRate: false);
                     ratesByCode.Add(code, rates);
                 }
 

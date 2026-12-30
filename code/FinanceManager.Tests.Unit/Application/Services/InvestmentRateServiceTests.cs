@@ -227,7 +227,7 @@ public class InvestmentRateServiceTests
                 Transaction(userId, _startDate.AddDays(1), InvestmentTransactionType.Buy, 5m, 10m, 0m, "USD"),
             ]);
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, It.Is<Currency>(c => c.ShortName == "PLN"), _startDate.Date.AddDays(-7), _endDate.Date, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, It.Is<Currency>(c => c.ShortName == "PLN"), _startDate.Date.AddDays(-7), _startDate.Date.AddDays(1), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(_startDate.Date, 4m), (_startDate.Date.AddDays(1), 4m)]);
 
         var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(cancellationToken: TestContext.Current.CancellationToken);
@@ -237,7 +237,30 @@ public class InvestmentRateServiceTests
         // Existing USD resolved from GetCurrencies cache once without per-trade GetOrAdd or point FX calls.
         _currencyRepositoryMock.Verify(x => x.GetCurrencies(It.IsAny<CancellationToken>()), Times.Once);
         _currencyRepositoryMock.Verify(x => x.GetOrAdd(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
-        _currencyExchangeServiceMock.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, _startDate.Date.AddDays(-7), _endDate.Date, It.IsAny<CancellationToken>()), Times.Once);
+        _currencyExchangeServiceMock.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, _startDate.Date.AddDays(-7), _startDate.Date.AddDays(1), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetInvestmentRate_OpenEndedRange_LoadsRatesOnlyAroundTheForeignEntries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var first = new DateTime(2026, 3, 2, 0, 0, 0, DateTimeKind.Utc);
+        var last = first.AddDays(10);
+        _financialLabelsRepositoryMock.Setup(repo => repo.GetLabels(It.IsAny<CancellationToken>())).Returns(Array.Empty<FinancialLabel>().ToAsyncEnumerable());
+        _investmentTransactionRepositoryMock
+            .Setup(x => x.GetByUser(1, DateOnly.MinValue, DateOnly.MaxValue, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                Transaction(1, first.AddYears(-20), InvestmentTransactionType.Buy, 1m, 1m, 0m, "PLN"),
+                Transaction(1, first, InvestmentTransactionType.Buy, 1m, 100m, 0m, "USD"),
+                Transaction(1, last, InvestmentTransactionType.Buy, 1m, 50m, 0m, "USD"),
+            ]);
+        _currencyExchangeServiceMock
+            .Setup(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, first.AddDays(-7), last, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([(first, 4m)]);
+
+        var result = Assert.Single(await _investmentRateService.GetInvestmentRate(1, DefaultCurrency.PLN, DateTime.MinValue, DateTime.MaxValue, ct).ToListAsync(ct));
+
+        Assert.Equal(601m, result.InvestmentsChange);
     }
 
     [Fact]
@@ -255,7 +278,7 @@ public class InvestmentRateServiceTests
                 Transaction(userId, _startDate.AddDays(2), InvestmentTransactionType.Buy, 2m, 100m, 0m, "EUR"),
             ]);
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(eur, DefaultCurrency.PLN, _startDate.Date.AddDays(-7), _endDate.Date, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetExchangeRateAsync(eur, DefaultCurrency.PLN, _startDate.Date.AddDays(-7), _startDate.Date.AddDays(2), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(_startDate.Date, 4.5m)]);
 
         var result = await _investmentRateService.GetInvestmentRate(userId, DefaultCurrency.PLN, _startDate, _endDate, TestContext.Current.CancellationToken).ToListAsync(TestContext.Current.CancellationToken);
