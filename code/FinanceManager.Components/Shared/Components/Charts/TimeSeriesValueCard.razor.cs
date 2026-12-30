@@ -9,7 +9,7 @@ namespace FinanceManager.Components.Shared.Components.Charts;
 
 /// <summary>
 /// Shared dashboard time-series card: a MudCard with a value/delta readout header and a
-/// full-bleed ApexCharts gradient-area chart (axes, gridlines, hover tooltip). Hovering
+/// ApexCharts area chart (axes, gridlines, hover tooltip). Hovering
 /// anywhere over the plot shows the nearest point's date and value in the tooltip. The four time-series cards (assets, net worth,
 /// liabilities, investment type) are thin wrappers that load data and feed it in here.
 /// </summary>
@@ -222,15 +222,14 @@ public partial class TimeSeriesValueCard
     }
 
     // Keep small changes visible by padding the displayed data range instead
-    // of forcing every series through zero. The x-axis labels overlay the bottom
-    // of the plot, so the scale reserves an empty band beneath the data for them.
+    // of forcing every series through zero.
     private void ApplyYScale()
     {
         var axis = _options?.Yaxis?.FirstOrDefault();
         if (axis is null || _plotted.Count == 0) return;
 
         var points = _plotted.Concat(Overlays.SelectMany(o => o.Data));
-        var scale = ChartHelper.GetYScaleWithLabelGutter(
+        var scale = ChartHelper.GetNiceYScale(
             (double)points.Min(p => p.Value), (double)points.Max(p => p.Value), ChartHelper.GetYTargetBands(Height));
         axis.Min = scale.Min;
         axis.Max = scale.Max;
@@ -238,9 +237,7 @@ public partial class TimeSeriesValueCard
         axis.ForceNiceScale = false;
 
         if (axis.Labels is YAxisLabels labels)
-            labels.Formatter = points.Min(p => p.Value) >= 0m
-                ? ChartHelper.GetNonNegativeYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount)
-                : ChartHelper.GetYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount);
+            labels.Formatter = ChartHelper.GetYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount);
     }
 
     private string FormatMoney(decimal value) => MoneyFormatter.Format(value, CurrencyShortName);
@@ -277,16 +274,11 @@ public partial class TimeSeriesValueCard
                 Type = [FillType.Gradient],
                 Gradient = new FillGradient
                 {
-                    ShadeIntensity = 1,
-                    // 2-stop gradient (no intermediate stop): opacity always starts at
-                    // 0.45 at the very top of the SVG and fades to 0 at the bottom.
-                    // With 3 stops [0,62,100] the gradient reached 0 at 62% of chart
-                    // height; when the line was high (right side of chart) the fill
-                    // covered the full height but the visible band was already near-zero
-                    // opacity – making the right side look empty. 2 stops keeps the
-                    // gradient proportional to the fill area for any line position.
-                    OpacityFrom = 0.45,
-                    OpacityTo = 0d,
+                    // An even tint, as on the Transactions charts. ApexCharts applies the opacity twice, so this draws at about 0.1.
+                    Type = GradientType.Vertical,
+                    ShadeIntensity = 0,
+                    OpacityFrom = 0.32,
+                    OpacityTo = 0.32,
                     Stops = [0, 100],
                 },
             },
@@ -309,7 +301,7 @@ public partial class TimeSeriesValueCard
                 BorderColor = "rgba(128,128,128,0.18)",
                 StrokeDashArray = 0,
                 // Left = 6 keeps a series that starts on a tick off the tick label.
-                Padding = new Padding { Left = 6, Right = 8, Top = 4, Bottom = 0 },
+                Padding = new Padding { Left = 6, Right = 8, Top = -16, Bottom = 0 },
                 Xaxis = new GridXAxis { Lines = new Lines { Show = false } },
                 Yaxis = new GridYAxis { Lines = new Lines { Show = true } },
             },
@@ -324,15 +316,6 @@ public partial class TimeSeriesValueCard
                 Crosshairs = new AxisCrosshairs { Show = true, Width = 1 },
                 Labels = new XAxisLabels
                 {
-                    // The chart's inner div is pushed 30px below the card (see the
-                    // .razor) so ApexCharts' reserved x-axis row is clipped and the
-                    // gradient sits flush with the bottom border. The month labels live
-                    // in that clipped row; OffsetY lifts them back up so they sit just
-                    // inside the card's bottom edge (bottom-aligned). The chart SVG is
-                    // rendered at 2x, so each unit of OffsetY shifts the label ~2px:
-                    // -16 lands the labels ~6px above the card bottom. (0 dropped them
-                    // below the clip; -34 floated them ~40px up into the plot.)
-                    OffsetY = -16,
                     Style = new AxisLabelStyle { Colors = "rgba(130,130,130,0.95)", FontSize = "12px" },
                     // Format per tick granularity so sub-month ranges don't repeat the
                     // month (e.g. a "This month" daily range showed "Jun '26" on every tick,
@@ -370,8 +353,7 @@ public partial class TimeSeriesValueCard
                 Intersect = false,
                 Theme = Mode.Dark,
                 // Pin the tooltip to the plot's top-left corner. The card is
-                // overflow:hidden (it clips the pushed-out x-axis label row), which
-                // would also clip a cursor-following tooltip near the chart edges. A
+                // overflow:hidden, which would clip a cursor-following tooltip near the chart edges. A
                 // fixed tooltip always renders inside the visible plot area while the
                 // crosshair + marker dot still track the hovered point. Content stays
                 // per-point: date title + formatted value.
