@@ -86,8 +86,7 @@ public sealed class InvestmentTradeImportService(
             var stored = existing[group.Key].Select(ExistingKey).ToList();
             var exactCounts = stored.CountBy(key => key).ToDictionary();
             var counts = new Dictionary<TradeKey, int>(exactCounts);
-            var totals = stored.CountBy(key => key.WithoutPrice).ToDictionary();
-            var remaining = new Dictionary<TradeKey, int>(totals);
+            var remaining = stored.CountBy(key => key.WithoutPrice).ToDictionary();
             var unmatched = new List<ResolvedTrade>();
             foreach (var trade in imports)
             {
@@ -112,12 +111,11 @@ public sealed class InvestmentTradeImportService(
                 if (key.UnitPrice == 0 && remaining.GetValueOrDefault(key) > 0)
                 {
                     remaining[key]--;
-                    conflicts.Add(new(trade, 1, totals[key]));
+                    conflicts.Add(new(trade, 1));
                 }
                 else if (hasExactMatch)
                 {
-                    var occurrences = exactCounts.GetValueOrDefault(key);
-                    conflicts.Add(new(trade, occurrences, totals.GetValueOrDefault(key.WithoutPrice)));
+                    conflicts.Add(new(trade, exactCounts.GetValueOrDefault(key)));
                 }
                 else
                 {
@@ -126,42 +124,56 @@ public sealed class InvestmentTradeImportService(
             }
         }
 
-        var savedCounts = conflicts.Any(x => x.Trade.Request.UnitPrice == 0) ? new Dictionary<TradeKey, int>() : null;
-        var (imported, failed, unconfirmed) = await SaveAsync(owner, additions, errors, ct, savedCounts);
-        // Same-file additions precede the review and must not consume an approved row.
-        for (var i = 0; savedCounts is not null && i < conflicts.Count; i++)
+        var (imported, failed, unconfirmed) = await SaveAsync(owner, additions, errors, ct);
+        var reviewed = conflicts.Count == 0 ? null : await ReadReviewedTradesAsync(owner, conflicts, existing, ct);
+        return new(imported, rows.Count - resolved.Count + failed, exactMatches, errors, conflicts,
+            SaveUnconfirmed: unconfirmed, ReviewedTradeIds: reviewed);
+    }
+
+    /// <summary>
+    /// The trades that are saved when the review starts. They are read after this file's own additions, saved with or
+    /// without confirmation, so none of those is taken for an approved row later.
+    /// </summary>
+    private async Task<IReadOnlySet<long>> ReadReviewedTradesAsync(int owner, IReadOnlyList<Conflict> conflicts,
+        ILookup<(DateOnly TradeDate, long? AssetListingId), InvestmentTransaction> existing, CancellationToken ct)
+    {
+        try
         {
-            var conflict = conflicts[i];
-            if (conflict.Trade.Request.UnitPrice == 0)
-                conflicts[i] = conflict with { TotalOccurrences = conflict.TotalOccurrences + savedCounts.GetValueOrDefault(ImportKey(conflict.Trade)) };
+            existing = await ReadExistingAsync(owner, conflicts.Select(x => x.Trade).ToList(), ct);
         }
-        return new(imported, rows.Count - resolved.Count + failed, exactMatches, errors, conflicts, SaveUnconfirmed: unconfirmed);
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            // The additions are already saved, so the import must still report them. The first read is the best list left.
+            logger.LogWarning(ex, "Could not read the saved trades again for the review of an investment import");
+        }
+
+        return existing.SelectMany(group => group).Select(trade => trade.EntryId).ToHashSet();
     }
 
     public async Task<Result> ResolveAsync(int owner, Result previous, IReadOnlySet<int> acceptedRows, CancellationToken ct)
     {
         var accepted = previous.Conflicts.Where(x => acceptedRows.Contains(x.Trade.Row.RowNumber)).ToList();
-        var existing = (await ReadExistingAsync(owner, accepted.Select(x => x.Trade).ToList(), ct))
+        // Only a trade added since the review started can stand for an approved row. A changed price or a deleted trade cannot.
+        var addedTrades = (await ReadExistingAsync(owner, accepted.Select(x => x.Trade).ToList(), ct))
             .SelectMany(group => group)
+            .Where(trade => previous.ReviewedTradeIds?.Contains(trade.EntryId) != true)
             .Select(ExistingKey)
             .ToLookup(key => key.WithoutPrice);
 
-        // A price change alone cannot create a new occurrence. Reserve new exact
-        // matches first so a single new trade never satisfies two approved rows.
+        // Reserve exact matches first so a single new trade never satisfies two approved rows.
         List<ResolvedTrade> additions = [];
         foreach (var group in accepted.GroupBy(x => ImportKey(x.Trade).WithoutPrice))
         {
-            var stored = existing[group.Key];
-            var exactCounts = stored.CountBy(key => key).ToDictionary();
-            var added = stored.Count() - group.First().TotalOccurrences;
+            var exactCounts = addedTrades[group.Key].CountBy(key => key).ToDictionary();
+            var added = addedTrades[group.Key].Count();
             foreach (var priced in group.Where(x => x.Trade.Request.UnitPrice != 0).GroupBy(x => ImportKey(x.Trade)))
             {
-                var matched = Math.Clamp(exactCounts.GetValueOrDefault(priced.Key) - priced.First().ExistingOccurrences, 0, priced.Count());
+                var matched = Math.Min(exactCounts.GetValueOrDefault(priced.Key), priced.Count());
                 added -= matched;
                 additions.AddRange(priced.Skip(matched).Select(x => x.Trade));
             }
 
-            additions.AddRange(group.Where(x => x.Trade.Request.UnitPrice == 0).Skip(Math.Max(0, added)).Select(x => x.Trade));
+            additions.AddRange(group.Where(x => x.Trade.Request.UnitPrice == 0).Skip(added).Select(x => x.Trade));
         }
 
         List<string> errors = [.. previous.Errors];
@@ -299,7 +311,7 @@ public sealed class InvestmentTradeImportService(
     }
 
     private async Task<(int Imported, int Failed, bool Unconfirmed)> SaveAsync(
-        int owner, IReadOnlyList<ResolvedTrade> additions, List<string> errors, CancellationToken ct, Dictionary<TradeKey, int>? savedCounts = null)
+        int owner, IReadOnlyList<ResolvedTrade> additions, List<string> errors, CancellationToken ct)
     {
         if (additions.Count == 0)
             return (0, 0, false);
@@ -379,17 +391,10 @@ public sealed class InvestmentTradeImportService(
                 failures = [.. batch.Select(_ => ex)];
             }
 
-            foreach (var ((row, request), failure) in batch.Zip(failures))
+            foreach (var ((row, _), failure) in batch.Zip(failures))
             {
                 if (failure is null)
-                {
                     saved++;
-                    if (savedCounts is not null)
-                    {
-                        var key = ImportKey(request).WithoutPrice;
-                        savedCounts[key] = savedCounts.GetValueOrDefault(key) + 1;
-                    }
-                }
                 else
                     AddError(row, failure);
             }
@@ -431,10 +436,8 @@ public sealed class InvestmentTradeImportService(
             : $"{rows.Count} trades between CSV rows {rows.Min(x => x.RowNumber)} and {rows.Max(x => x.RowNumber)} {message}";
     }
 
-    private static TradeKey ImportKey(ResolvedTrade trade) => ImportKey(trade.Request);
-
-    private static TradeKey ImportKey(CreateInvestmentTradeRequest request) => new(request.AssetListingId!.Value, request.TradeDate,
-        request.Type, request.Quantity, request.UnitPrice, request.Currency, request.Fee.GetValueOrDefault());
+    private static TradeKey ImportKey(ResolvedTrade trade) => new(trade.Request.AssetListingId!.Value, trade.Request.TradeDate,
+        trade.Request.Type, trade.Request.Quantity, trade.Request.UnitPrice, trade.Request.Currency, trade.Request.Fee.GetValueOrDefault());
 
     private static TradeKey ExistingKey(InvestmentTransaction trade) => new(trade.AssetListingId, trade.TradeDate,
         (InvestmentTransactionTypeDto)trade.Type, trade.Quantity, trade.UnitPrice, trade.Currency.Trim().ToUpperInvariant(), trade.Fee.GetValueOrDefault());
@@ -448,9 +451,10 @@ public sealed class InvestmentTradeImportService(
     public sealed record ResolvedTrade(InvestmentTradeImportRow Row, CreateInvestmentTradeRequest Request,
         InstrumentDiscoveryResultDto? DiscoveredInstrument);
 
-    public sealed record Conflict(ResolvedTrade Trade, int ExistingOccurrences, int TotalOccurrences);
+    public sealed record Conflict(ResolvedTrade Trade, int ExistingOccurrences);
 
     /// <param name="SaveUnconfirmed">Some of the failed trades of this run may be stored.</param>
+    /// <param name="ReviewedTradeIds">The saved trades the conflicts were compared with.</param>
     public sealed record Result(int Imported, int Failed, int ExactMatches, IReadOnlyList<string> Errors, IReadOnlyList<Conflict> Conflicts,
-        int SkippedConflicts = 0, bool SaveUnconfirmed = false);
+        int SkippedConflicts = 0, bool SaveUnconfirmed = false, IReadOnlySet<long>? ReviewedTradeIds = null);
 }
