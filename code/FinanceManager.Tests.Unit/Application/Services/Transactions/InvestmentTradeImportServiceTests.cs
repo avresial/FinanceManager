@@ -308,20 +308,37 @@ public class InvestmentTradeImportServiceTests
     }
 
     [Fact]
-    public async Task AListingIdUsedByManyTradesIsReadOnce_AndAnInactiveOneFailsEveryRow()
+    public async Task ListingIdsAreReadTogetherOnce_AndErrorsStayInRowOrder()
     {
-        _listings.Setup(x => x.Get(15, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AssetListing { Id = 15, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" });
-        _listings.Setup(x => x.Get(16, It.IsAny<CancellationToken>())).ReturnsAsync(new AssetListing { Id = 16, Ticker = "OLD", IsActive = false });
+        _listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new AssetListing { Id = 15, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" }, new AssetListing { Id = 16, Ticker = "OLD", IsActive = false }]);
 
         var result = await Service().ImportAsync(7, [Row(2) with { Instrument = "listing:15" }, Row(3) with { Instrument = "listing:16" },
-            Row(4) with { Instrument = "LISTING:15" }, Row(5) with { Instrument = "listing:16" }], TestContext.Current.CancellationToken);
+            Row(4) with { Instrument = " LISTING:015 " }, Row(5) with { Instrument = "listing:17" }, Row(6) with { Instrument = "listing:18", Quantity = 0 },
+            Row(7) with { Instrument = "listing:15", Currency = "EUR" }, Row(8) with { Instrument = "listing:16" }], TestContext.Current.CancellationToken);
 
-        Assert.Equal((2, 2), (result.Imported, result.Failed));
-        Assert.Equal(["CSV row 3 (listing:16): Listing ID is invalid or inactive. Check the listing ID.",
-            "CSV row 5 (listing:16): Listing ID is invalid or inactive. Check the listing ID."], result.Errors);
-        _listings.Verify(x => x.Get(15, It.IsAny<CancellationToken>()), Times.Once);
-        _listings.Verify(x => x.Get(16, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal((2, 5), (result.Imported, result.Failed));
+        const string notFound = "Listing ID is invalid or inactive. Check the listing ID.";
+        Assert.Equal([$"CSV row 3 (listing:16): {notFound}", $"CSV row 5 (listing:17): {notFound}",
+            "CSV row 6 (listing:18): Enter a positive quantity with up to 10 whole digits and 8 decimal places.",
+            "CSV row 7 (listing:15): The listing does not match the trade currency or exchange MIC.", $"CSV row 8 (listing:16): {notFound}"], result.Errors);
+        _listings.Verify(x => x.GetByIds(It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new[] { 15L, 16L, 17L })), It.IsAny<CancellationToken>()), Times.Once);
+        _listings.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task WhenListingsCannotBeReadTogether_EachRowReadsItsOwn()
+    {
+        _listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        _listings.Setup(x => x.Get(15, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        _listings.Setup(x => x.Get(16, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssetListing { Id = 16, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" });
+
+        var result = await Service().ImportAsync(7, [Row(2) with { Instrument = "listing:15" }, Row(3) with { Instrument = "listing:16" }],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 1), (result.Imported, result.Failed));
+        Assert.Equal("CSV row 2 (listing:15): Instrument search failed. Try the CSV again or use a listing ID.", Assert.Single(result.Errors));
     }
 
     [Fact]
