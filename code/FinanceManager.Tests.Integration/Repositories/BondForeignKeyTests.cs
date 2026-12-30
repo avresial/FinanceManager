@@ -130,7 +130,12 @@ public sealed class BondForeignKeyTests
         await using AppDbContext context = new(_options);
         var migrator = context.GetService<IMigrator>();
         // The migration history starts with PostgreSQL-only DDL, so SQL Server gets the current model and only this migration's own steps.
-        if (isPostgres) await migrator.MigrateAsync(_previous, Ct);
+        if (isPostgres)
+        {
+            await migrator.MigrateAsync(_previous, Ct);
+            // The fixture uses today's bond repository against this historical schema.
+            await Run(new Api.Migrations.AddBondRevision { ActiveProvider = context.Database.ProviderName! }.UpOperations);
+        }
         else
         {
             await context.Database.EnsureCreatedAsync(Ct);

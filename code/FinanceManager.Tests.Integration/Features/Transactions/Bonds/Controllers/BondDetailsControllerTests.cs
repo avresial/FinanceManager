@@ -491,6 +491,54 @@ public class BondDetailsControllerTests : ControllerTests, IDisposable
         Assert.Contains((await Bonds.GetById(bond.Id, Ct))!.CalculationMethods, x => x.Id == rateId && x.DateValue == "2026-06-30" && x.Rate == 0.07m);
     }
 
+    [Theory]
+    [InlineData("details")]
+    [InlineData("edit rate")]
+    [InlineData("add rate")]
+    [InlineData("remove rate")]
+    public async Task DelayedRequest_AfterRetryAndUndo_LeavesBondRestored(string operation)
+    {
+        Authorize("TestUser", 1, UserRole.Admin);
+        var bond = await AddBond("2027-01-01", "2028-01-01");
+        var rate = bond.CalculationMethods[0];
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<BondSaveResult> SaveAsync(Task delivery)
+        {
+            await delivery.WaitAsync(Ct);
+            return operation switch
+            {
+                "details" => await Bonds.Update(new(bond.Id, "Larch 39", bond.Issuer, bond.UnitValue), bond.Version, Ct),
+                "edit rate" => await Bonds.UpdateCalculationMethod(bond.Id, bond.Version, rate.Id, Rate(rate.DateValue, 0.06m), Ct),
+                "add rate" => await Bonds.AddCalculationMethod(bond.Id, bond.Version, Rate("2029-01-01", 0.06m), Ct),
+                _ => await Bonds.RemoveCalculationMethod(bond.Id, bond.Version, rate.Id, Ct),
+            };
+        }
+
+        // The first delivery outlives the client's timeout. The unchanged reread permits Try again.
+        var late = SaveAsync(release.Task);
+        Assert.Equal(bond.Version, (await Bonds.GetById(bond.Id, Ct))!.Version);
+        var retry = await SaveAsync(Task.CompletedTask);
+        Assert.Equal(BondSaveOutcome.Saved, retry.Outcome);
+        var saved = retry.Bond!;
+        var undo = operation switch
+        {
+            "details" => await Bonds.Update(new(bond.Id, bond.Name, bond.Issuer, bond.UnitValue), saved.Version, Ct),
+            "edit rate" => await Bonds.UpdateCalculationMethod(bond.Id, saved.Version, rate.Id, rate, Ct),
+            "add rate" => await Bonds.RemoveCalculationMethod(bond.Id, saved.Version, saved.CalculationMethods.Single(r => r.DateValue == "2029-01-01").Id, Ct),
+            _ => await Bonds.AddCalculationMethod(bond.Id, saved.Version, rate, Ct),
+        };
+        Assert.Equal(BondSaveOutcome.Saved, undo.Outcome);
+
+        release.SetResult();
+        var result = await late;
+        _testDatabase!.Context.ChangeTracker.Clear();
+        var stored = (await Bonds.GetById(bond.Id, Ct))!;
+        Assert.Equal(bond.Name, stored.Name);
+        Assert.Equal(bond.CalculationMethods.Select(r => (r.DateValue, r.Rate)).Order(), stored.CalculationMethods.Select(r => (r.DateValue, r.Rate)).Order());
+        AssertStale(result);
+    }
+
     [Fact]
     public async Task RequestRepeatedAfterSuccess_ChangesNothingMore()
     {
