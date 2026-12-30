@@ -204,7 +204,7 @@ public class InvestmentTradeImportServiceTests
     }
 
     [Fact]
-    public async Task WhenTheSavedTradesCannotBeReadAgain_TheImportStillReportsWhatItSaved()
+    public async Task WhenTheSavedTradesCannotBeReadAgain_TheImportReportsWhatItSavedAndWarns()
     {
         _trades.SetupSequence(x => x.GetByUser(7, It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Existing()])
@@ -213,7 +213,7 @@ public class InvestmentTradeImportServiceTests
         var review = await Service().ImportAsync(7, [Unpriced(2), Unpriced(3)], TestContext.Current.CancellationToken);
 
         Assert.Equal(1, review.Imported);
-        Assert.Equal([1L], review.ReviewedTradeIds);
+        Assert.Contains("a row you approve may be skipped", Assert.Single(review.Errors));
     }
 
     /// <summary>Makes the trades the import saves show up in later reads, as they do in the database.</summary>

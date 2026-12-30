@@ -125,29 +125,29 @@ public sealed class InvestmentTradeImportService(
         }
 
         var (imported, failed, unconfirmed) = await SaveAsync(owner, additions, errors, ct);
-        var reviewed = conflicts.Count == 0 ? null : await ReadReviewedTradesAsync(owner, conflicts, existing, ct);
+        // This file's own additions, saved with or without confirmation, must not stand for an approved row later.
+        if (conflicts.Count != 0 && additions.Count != 0)
+            existing = await ReadAfterSavingAsync(owner, conflicts, existing, errors, ct);
+        var reviewed = conflicts.Count == 0 ? null : existing.SelectMany(group => group).Select(trade => trade.EntryId).ToHashSet();
         return new(imported, rows.Count - resolved.Count + failed, exactMatches, errors, conflicts,
             SaveUnconfirmed: unconfirmed, ReviewedTradeIds: reviewed);
     }
 
-    /// <summary>
-    /// The trades that are saved when the review starts. They are read after this file's own additions, saved with or
-    /// without confirmation, so none of those is taken for an approved row later.
-    /// </summary>
-    private async Task<IReadOnlySet<long>> ReadReviewedTradesAsync(int owner, IReadOnlyList<Conflict> conflicts,
-        ILookup<(DateOnly TradeDate, long? AssetListingId), InvestmentTransaction> existing, CancellationToken ct)
+    private async Task<ILookup<(DateOnly TradeDate, long? AssetListingId), InvestmentTransaction>> ReadAfterSavingAsync(
+        int owner, IReadOnlyList<Conflict> conflicts,
+        ILookup<(DateOnly TradeDate, long? AssetListingId), InvestmentTransaction> existing, List<string> errors, CancellationToken ct)
     {
         try
         {
-            existing = await ReadExistingAsync(owner, conflicts.Select(x => x.Trade).ToList(), ct);
+            return await ReadExistingAsync(owner, conflicts.Select(x => x.Trade).ToList(), ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            // The additions are already saved, so the import must still report them. The first read is the best list left.
+            // The additions are already saved, so the import must still report them.
             logger.LogWarning(ex, "Could not read the saved trades again for the review of an investment import");
+            errors.Add("Your saved trades could not be read again, so a row you approve may be skipped. Check your trades after the review.");
+            return existing;
         }
-
-        return existing.SelectMany(group => group).Select(trade => trade.EntryId).ToHashSet();
     }
 
     public async Task<Result> ResolveAsync(int owner, Result previous, IReadOnlySet<int> acceptedRows, CancellationToken ct)
