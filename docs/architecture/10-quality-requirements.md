@@ -135,4 +135,4 @@ A measured value is the P95 of the slowest endpoint in the group in that run.
 
 The objective is not a CI gate. **Tightening these targets is open and needs the user's agreement.**
 
-See the [external development measurement](../performance/1433-development-latency/README.md) for the network baseline and pending authenticated comparisons.
+See the [external development measurement](../performance/1433-development-latency/README.md) for the liveness baseline and first in-memory demo comparison.

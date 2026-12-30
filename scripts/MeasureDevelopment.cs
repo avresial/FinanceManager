@@ -5,7 +5,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-const int samples = 20;
+var local = args is ["--local-smoke"];
+var samples = local ? 1 : 20;
 if (args is ["--test"])
 {
     var values = Enumerable.Range(1, samples).Reverse().Select(i => (double)i).ToList();
@@ -18,12 +19,14 @@ if (args is ["--test"])
 var phase = "development deployment verification";
 try
 {
-    if (args is not ([] or ["--baseline-only"]))
+    if (!local && args is not ([] or ["--baseline-only"]))
         throw new ArgumentException();
     var target = Environment.GetEnvironmentVariable("FM_DEV_URL");
     if (string.IsNullOrWhiteSpace(target))
         throw new InvalidOperationException();
-    var revision = VerifyDeployment(target);
+    var revision = local ? "local smoke test" : VerifyDeployment(target);
+    if (local && new Uri(target) is not { Scheme: "http", Host: "127.0.0.1", UserInfo: "", AbsolutePath: "/", Query: "", Fragment: "" })
+        throw new InvalidOperationException();
     using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         BaseAddress = new Uri(target),
@@ -40,8 +43,14 @@ try
             throw new InvalidDataException();
         return 0;
     }
-    var login = (await Send("demo login", HttpMethod.Post, "api/DevelopLogin/guest")).Data;
+    // Use the public demo button's values. Never accept caller-supplied credentials.
+    phase = "public demo configuration";
+    using var settings = JsonDocument.Parse(File.ReadAllText("code/FinanceManager/wwwroot/appsettings.json"));
+    var password = settings.RootElement.GetProperty("GuestAccount").GetProperty("Password").GetString();
+    var login = (await Send("demo login", HttpMethod.Post, "api/Login", new { userName = "Guest", password })).Data;
     var owner = login.GetProperty("userId").GetInt32();
+    if (owner >= 0)
+        throw new InvalidDataException();
     client.DefaultRequestHeaders.Authorization = new("Bearer", login.GetProperty("accessToken").GetString());
 
     var end = DateTime.UtcNow.Date;
@@ -79,7 +88,7 @@ try
     }
     Report("Cash append", writes);
     phase = "deployment recheck";
-    if (VerifyDeployment(target) != revision)
+    if (!local && VerifyDeployment(target) != revision)
         throw new InvalidDataException();
     Console.WriteLine($"Finished {DateTime.UtcNow:O}");
 
