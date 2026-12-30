@@ -108,7 +108,7 @@ public class TransactionsImportPageTests
         {
             Assert.Contains("1 identical trade already recorded", cut.Markup);
             Assert.Contains("No identical trades", cut.Markup);
-            Assert.Contains("Possible match without the unit price", cut.Markup);
+            Assert.Contains("Possible match already recorded", cut.Markup);
             Assert.False(cut.FindAll("button").Single(button => button.TextContent.Trim() == "Finish").HasAttribute("disabled"));
         });
 
