@@ -3,6 +3,24 @@
    (FinanceManager.WebUi.styles.css) is not wired up, so .razor.css isolation
    does not apply at runtime. Class names are fm-tsvc-* to avoid collisions. */
 
+/* On a narrow card the value starts under the title, with its change beside it. */
+.fm-tsvc-card {
+    container-type: inline-size;
+}
+
+@container (max-width: 480px) {
+    .fm-tsvc-card .fm-card-header-aside {
+        flex-basis: 100%;
+        margin-top: 4px;
+    }
+
+    .fm-tsvc-card .fm-card-header-figure {
+        flex-flow: row wrap;
+        align-items: center;
+        gap: 4px 12px;
+    }
+}
+
 .fm-tsvc-value {
     font-variant-numeric: tabular-nums;
 }
@@ -75,25 +93,6 @@
     100% {
         background-position: -100% 0;
     }
-}
-
-/* X-axis date labels overlay the bottom of the plot, so they get a halo in the card surface
-   colour to stay legible over the fill. paint-order keeps the halo under the text. The y-axis
-   labels need none: they sit in their own gutter (see TimeSeriesValueCard). The account hero
-   chart's dates sit below its plot on the page background, so a surface-coloured halo there
-   only drew a lighter box around each date. */
-.fm-tsvc-card .apexcharts-xaxis-texts-g text {
-    paint-order: stroke;
-    stroke: var(--mud-palette-surface);
-    stroke-width: 4px;
-    stroke-linejoin: round;
-}
-
-/* The bottom y tick marks the empty gutter reserved for the x-axis labels
-   (see ChartHelper.GetYScaleWithLabelGutter); its label would collide with the
-   dates and is clipped by the card edge, so hide it. */
-.fm-tsvc-card .apexcharts-yaxis-texts-g text:last-of-type {
-    visibility: hidden;
 }
 
 /* Let hover events reach the chart so the tooltip / crosshair / marker fire.
