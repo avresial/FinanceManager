@@ -289,6 +289,7 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         if (canBatch)
         {
             List<long>? saved = null;
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 saved = await context.Database.SqlQuery<long>($"""
@@ -302,7 +303,7 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
                     WHERE t."Id" = u.id AND t."UserId" = {userId} AND t."UnitPrice" <= 0 AND round(u.price, 8) > 0
                       AND t."AssetListingId" = u.listing AND t."Currency" = u.currency AND t."PostingDate" = u.posted
                     RETURNING t."Id" AS "Value"
-                    """).ToListAsync(cancellationToken);
+                    """).ToListAsync(CancellationToken.None); // Cancelling here could save prices without reporting them.
             }
             catch (PostgresException ex) when (IsInvalidPrice(ex) || ex.SqlState == PostgresErrorCodes.DeadlockDetected)
             {
