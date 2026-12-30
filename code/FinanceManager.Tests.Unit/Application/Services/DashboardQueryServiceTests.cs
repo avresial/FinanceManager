@@ -44,6 +44,7 @@ public class DashboardQueryServiceTests
     public async Task GetOverview_ComposesAllFirstPaintData()
     {
         // Arrange
+        var ct = TestContext.Current.CancellationToken;
         var currency = DefaultCurrency.PLN;
         _currencyRepository.Setup(r => r.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
 
@@ -55,21 +56,23 @@ public class DashboardQueryServiceTests
         _netWorthService.Setup(s => s.GetNetWorthSeries(_userId, currency, _start, _end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
             .Callback<int, Currency, DateTime, DateTime, ISet<string>, CancellationToken>((_, _, _, _, codes, _) => codes.Add("GBP"))
             .ReturnsAsync(netWorth);
-        _balanceService.Setup(s => s.GetNetCashFlow(_userId, currency, _start, _end, It.IsAny<ISet<string>>()))
-            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.UnionWith(["USD", "EUR", "USD"]))
+        _balanceService.Setup(s => s.GetNetCashFlow(_userId, currency, _start, _end, It.IsAny<ISet<string>>(), ct))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>, CancellationToken>((_, _, _, _, codes, _) => codes.UnionWith(["USD", "EUR", "USD"]))
             .ReturnsAsync([new(_start, 50)]);
         _balanceService.Setup(s => s.GetClosingBalance(_userId, currency, _start, _end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
             .Callback<int, Currency, DateTime, DateTime, ISet<string>, CancellationToken>((_, _, _, _, codes, _) => codes.Add("CHF"))
             .ReturnsAsync([new(_start, 75)]);
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(new[] { new NameValueResult("Mortgage", -1000) }.ToAsyncEnumerable());
         _liabilitiesService.Setup(s => s.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(new[] { new NameValueResult("Bank A", -1000) }.ToAsyncEnumerable());
-        _labelsValueService.Setup(s => s.GetLabelsValue(_userId, _start, _end)).ReturnsAsync([new("Salary", 5000)]);
+        _labelsValueService.Setup(s => s.GetLabelsValue(_userId, currency, _end, It.IsAny<ISet<string>>(), ct))
+            .Callback<int, Currency, DateTime, ISet<string>, CancellationToken>((_, _, _, codes, _) => codes.Add("USD"))
+            .ReturnsAsync([new("Rent", 5000, 7)]);
         _assetsService.Setup(s => s.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AssetsDistributionResult([new("Cash", 3000)], [new("Bank A", 3000)]));
-        _expenseDistributionService.Setup(s => s.GetExpenseDistribution(_userId, currency, _start, _end)).ReturnsAsync([new("Food", 400)]);
+        _expenseDistributionService.Setup(s => s.GetExpenseDistribution(_userId, currency, _start, _end, ct)).ReturnsAsync([new("Food", 400)]);
 
         // Act
-        var result = await _service.GetOverview(_userId, currency.Id, _start, _end, TestContext.Current.CancellationToken);
+        var result = await _service.GetOverview(_userId, currency.Id, _start, _end, ct);
 
         // Assert
         Assert.NotNull(result);
@@ -89,12 +92,57 @@ public class DashboardQueryServiceTests
         Assert.Equal(["CHF"], result.ClosingBalanceSkippedCurrencies);
         Assert.Single(result.LiabilitiesPerType);
         Assert.Single(result.LiabilitiesPerPosition);
-        Assert.Single(result.LabelsValue);
+        Assert.Equal(7, Assert.Single(result.LabelsValue).LabelId);
+        Assert.Equal(["USD"], result.LabelsSkippedCurrencies);
         Assert.Single(result.AssetsPerType);
         Assert.Single(result.AssetsPerPosition);
         Assert.Single(result.ExpenseDistribution);
-        Assert.Equal("Salary", result.LabelsValue[0].Name);
+        Assert.Equal("Rent", result.LabelsValue[0].Name);
         Assert.Equal("Food", result.ExpenseDistribution[0].Name);
+    }
+
+    [Fact]
+    public async Task CachedOverview_CancelingOneCallerKeepsSharedExpenseReadAlive()
+    {
+        var currency = DefaultCurrency.PLN;
+        var testToken = TestContext.Current.CancellationToken;
+        using var firstCaller = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        var expensesStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completeExpenses = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _currencyRepository.Setup(x => x.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
+        _netWorthService.Setup(x => x.GetNetWorthSeries(_userId, currency, _start, _end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
+        _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
+        _assetsService.Setup(x => x.GetEndAssetsDistribution(_userId, currency, _end, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssetsDistributionResult([], []));
+        _expenseDistributionService.Setup(x => x.GetExpenseDistribution(_userId, currency, _start, _end, It.IsAny<CancellationToken>()))
+            .Returns(async (int _, Currency _, DateTime _, DateTime _, CancellationToken token) =>
+            {
+                expensesStarted.SetResult();
+                await completeExpenses.Task.WaitAsync(token);
+                return [new("Food", 400)];
+            });
+
+        var services = new ServiceCollection();
+        services.AddHybridCache();
+        services.AddScoped<DashboardQueryService>(_ => _service);
+        services.AddScoped<CachingDashboardQueryService>();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var cached = scope.ServiceProvider.GetRequiredService<CachingDashboardQueryService>();
+
+        var first = cached.GetOverview(_userId, currency.Id, _start, _end, firstCaller.Token);
+        await expensesStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), testToken);
+        var second = cached.GetOverview(_userId, currency.Id, _start, _end, testToken);
+        firstCaller.Cancel();
+        completeExpenses.SetResult();
+
+        var firstFailure = await Record.ExceptionAsync(() => first.WaitAsync(TimeSpan.FromSeconds(5), testToken));
+        Assert.True(firstFailure is null or OperationCanceledException);
+        var result = await second.WaitAsync(TimeSpan.FromSeconds(5), testToken);
+        Assert.Equal("Food", Assert.Single(result!.ExpenseDistribution).Name);
+        _expenseDistributionService.Verify(x => x.GetExpenseDistribution(_userId, currency, _start, _end,
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -105,8 +153,8 @@ public class DashboardQueryServiceTests
         var fail = false;
         _currencyRepository.Setup(r => r.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
         _netWorthService.Setup(x => x.GetNetWorthSeries(_userId, currency, _start, _end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        _balanceService.Setup(x => x.GetNetCashFlow(_userId, currency, _start, _end, It.IsAny<ISet<string>>()))
-            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.Add("CHF"))
+        _balanceService.Setup(x => x.GetNetCashFlow(_userId, currency, _start, _end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>, CancellationToken>((_, _, _, _, codes, _) => codes.Add("CHF"))
             .ReturnsAsync([]);
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerType(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
         _liabilitiesService.Setup(x => x.GetEndLiabilitiesPerPosition(_userId, _start, _end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
@@ -115,9 +163,10 @@ public class DashboardQueryServiceTests
                 : new AssetsDistributionResult([new("Stock", value)], [new("Investment", value)]));
         var services = new ServiceCollection();
         services.AddHybridCache();
+        services.AddScoped<DashboardQueryService>(_ => _service);
         using var provider = services.BuildServiceProvider();
         var cache = provider.GetRequiredService<HybridCache>();
-        var cached = new CachingDashboardQueryService(_service, cache);
+        var cached = new CachingDashboardQueryService(_service, cache, provider.GetRequiredService<IServiceScopeFactory>());
         var ct = TestContext.Current.CancellationToken;
 
         var initial = await cached.GetOverview(_userId, currency.Id, _start, _end, ct);

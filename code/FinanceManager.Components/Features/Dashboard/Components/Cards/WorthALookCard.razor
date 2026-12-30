@@ -1,0 +1,76 @@
+@using FinanceManager.Components.Features.Alerts.Components
+
+@{
+    var limits = _content?.Limits.Where(x => !Messages.IsDeleted(AlertPresentation.KeyOf(x.Id))).ToList() ?? [];
+    var passed = limits.Count(x => x.Passed);
+}
+<MudCard Outlined Class="rounded-lg fm-phone-auto-height d-flex flex-column" Style="@($"height:{Height}")" data-testid="worth-a-look">
+    <CardHeader Title="Worth a look" Class="pb-0"
+                InfoText="Active limits, passed first and then closest to the line. Open a limit to see its payments. AI notes are based on recent activity.">
+        <SubtitleContent>
+            @if (_content is not null && limits.Count > 0)
+            {
+                <span class="@(passed > 0 ? "mud-error-text" : null)">@passed of @limits.Count limits passed</span>
+                <span> · @_currency</span>
+            }
+        </SubtitleContent>
+        <Actions>
+            <MudLink Href="Alerts" Typo="Typo.body2">Alerts</MudLink>
+        </Actions>
+    </CardHeader>
+    @if (_failed)
+    {
+        <div class="problem" role="alert">
+            @(_content is null ? "Couldn’t load limits and notes." : "Couldn’t refresh. Showing saved values.")
+            <MudButton Color="Color.Primary" Size="Size.Small" OnClick="LoadAsync">Try again</MudButton>
+        </div>
+    }
+    @if (_content is null && !_failed)
+    {
+        <div class="loading" role="status" aria-label="Loading limits and notes">
+            <MudSkeleton Height="120px" />
+            <MudSkeleton Height="80px" />
+        </div>
+    }
+    else if (_content is not null)
+    {
+        <div class="body @(limits.Count > 0 ? "has-limits" : "") @(_content.Notes.Count > 0 ? "has-notes" : "")">
+            @if (limits.Count == 0)
+            {
+                <div class="empty">No limits yet <MudLink Href="Alerts?alert=new" Typo="Typo.body2">Set a limit</MudLink></div>
+            }
+            else
+            {
+                <div class="limits">
+                    @foreach (var limit in limits)
+                    {
+                        var amount = limit.Value is decimal value ? MoneyFormatter.FormatNumber(value)
+                            : limit.Progress is null ? "No match" : "No rate";
+                        var detail = limit.Threshold is decimal threshold
+                            ? $"{amount} · limit {AlertPresentation.ComparisonLabel(limit.Comparison)} {MoneyFormatter.Format(threshold, _currency)}"
+                            : amount;
+                        var label = $"{limit.Title} · {(limit.Passed ? "Passed" : "Within limit")} · {detail}";
+                        <a @key="limit.Id" class="limit @(limit.Passed ? "passed" : "")" href="@($"Alerts?alert={limit.Id}")"
+                           title="@label" aria-label="@label">
+                            <span class="name">@limit.Title</span>
+                            @if (limit.Progress is decimal progress)
+                            {
+                                <span class="track"><span style="@FormattableString.Invariant($"width:{Math.Clamp(progress, 0, 1.25m) * 80}%")"></span></span>
+                            }
+                            <span class="value">@amount</span>
+                        </a>
+                    }
+                    @if (limits.Count > 4)
+                    {
+                        var more = limits.Count - 4;
+                        <a class="others" href="Alerts">@(passed > 4 ? $"See all {limits.Count} limits" : more == 1 ? "1 other is fine" : $"{more} others are fine")</a>
+                    }
+                </div>
+            }
+            @if (_content.Notes.Count > 0)
+            {
+                <div class="notes"><WorthALookNote Notes="_content.Notes" /></div>
+            }
+        </div>
+    }
+</MudCard>

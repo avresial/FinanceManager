@@ -19,11 +19,64 @@ public class InvestmentTransactionPriceRecoveryServiceTests
     private readonly Mock<IInvestmentPriceProvider> _priceProvider = new();
     private readonly Mock<ICacheInvalidator> _cacheInvalidator = new();
 
+    private readonly Dictionary<InvestmentTransaction, decimal> _attempted = [];
+    private readonly Dictionary<InvestmentTransaction, Exception> _failures = [];
+    private InvestmentTransaction? _rejected;
+    private long _nextId;
+
     public InvestmentTransactionPriceRecoveryServiceTests()
     {
-        _transactionRepository
-            .Setup(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        _priceProvider.Setup(x => x.GetStoredPricesInTargetCurrencyAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(),
+            It.IsAny<Currency>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<(long, DateTime), decimal>());
+        _transactionRepository.Setup(x => x.SetMissingUnitPrices(_userId,
+            It.IsAny<IReadOnlyList<(InvestmentTransaction, decimal)>>(), It.IsAny<CancellationToken>()))
+            .Returns((long _, IReadOnlyList<(InvestmentTransaction, decimal)> updates, CancellationToken _) => Save(updates).ToAsyncEnumerable());
+    }
+
+    private IEnumerable<long> Save(IReadOnlyList<(InvestmentTransaction, decimal)> updates)
+    {
+        foreach (var (trade, price) in updates)
+        {
+            _attempted.Add(trade, price);
+            if (_failures.TryGetValue(trade, out var failure)) throw failure;
+            if (trade != _rejected) yield return trade.EntryId;
+        }
+    }
+
+    [Fact]
+    public async Task StoredReadFailureFallsBackToIndividualPricing()
+    {
+        var trade = Trade(1, "USD", _tradeDate, 0m);
+        _priceProvider.Setup(x => x.GetStoredPricesInTargetCurrencyAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(),
+            It.IsAny<Currency>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException());
+        _priceProvider.Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(25m);
+
+        await CreateService().RecoverMissingPricesAsync([trade], _userId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(25m, trade.UnitPrice);
+        _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task StoredPricesAreSavedTogetherWithoutCallingProviders()
+    {
+        var first = Trade(1, "USD", _tradeDate, 0m);
+        var second = Trade(2, "USD", _tradeDate, -1m);
+        _rejected = Trade(2, "USD", _tradeDate, -3m);
+        _priceProvider.Setup(x => x.GetStoredPricesInTargetCurrencyAsync(
+            It.Is<IReadOnlyCollection<(long, DateTime)>>(requests => requests.Count == 2),
+            It.Is<Currency>(c => c.ShortName == "USD"), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<(long, DateTime), decimal> { [(1, first.PostingDate)] = 10m, [(2, second.PostingDate)] = 20m });
+
+        await CreateService().RecoverMissingPricesAsync([first, second, _rejected], _userId, TestContext.Current.CancellationToken);
+
+        Assert.Single(_transactionRepository.Invocations);
+        Assert.Equal(10m, first.UnitPrice);
+        Assert.Equal(20m, second.UnitPrice);
+        Assert.Equal(-3m, _rejected.UnitPrice);
+        _priceProvider.Verify(x => x.GetPriceInTargetCurrencyAsync(It.IsAny<long>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -58,9 +111,9 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         Assert.Equal(210m, otherListing.UnitPrice);
         Assert.Equal(5m, priced.UnitPrice);
         Assert.Equal(0m, blankCurrency.UnitPrice);
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(priced, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(blankCurrency, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Equal(5, _attempted.Count);
+        Assert.DoesNotContain(priced, _attempted.Keys);
+        Assert.DoesNotContain(blankCurrency, _attempted.Keys);
         _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -73,7 +126,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             TestContext.Current.CancellationToken);
 
         _priceProvider.VerifyNoOtherCalls();
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Empty(_attempted);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
 
@@ -81,6 +134,10 @@ public class InvestmentTransactionPriceRecoveryServiceTests
     public async Task RecoverMissingPricesAsync_WhenCallerCancelsAfterASave_RethrowsAndInvalidatesOnce()
     {
         using var cancellation = new CancellationTokenSource();
+        var stored = Trade(3, "USD", _tradeDate, 0m);
+        _priceProvider.Setup(x => x.GetStoredPricesInTargetCurrencyAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(),
+            It.IsAny<Currency>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<(long, DateTime), decimal> { [(3, stored.PostingDate)] = 15m });
         var recovered = Trade(1, "USD", _tradeDate, 0m);
         var cancelled = Trade(2, "USD", _tradeDate, 0m);
         _priceProvider
@@ -95,11 +152,12 @@ public class InvestmentTransactionPriceRecoveryServiceTests
             });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            CreateService().RecoverMissingPricesAsync([recovered, cancelled], _userId, cancellation.Token));
+            CreateService().RecoverMissingPricesAsync([recovered, cancelled, stored], _userId, cancellation.Token));
 
         Assert.Equal(50m, recovered.UnitPrice);
+        Assert.Equal(15m, stored.UnitPrice);
         Assert.Equal(0m, cancelled.UnitPrice);
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(cancelled, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.DoesNotContain(cancelled, _attempted.Keys);
         _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
@@ -120,7 +178,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             CreateService().RecoverMissingPricesAsync([cancelled], _userId, cancellation.Token));
 
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Empty(_attempted);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
 
@@ -133,9 +191,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         _priceProvider
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(60m);
-        _transactionRepository
-            .Setup(x => x.SetMissingUnitPrice(failing, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(repositoryFailure);
+        _failures[failing] = repositoryFailure;
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateService().RecoverMissingPricesAsync([saved, failing], _userId, TestContext.Current.CancellationToken));
@@ -154,9 +210,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         _priceProvider
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(60m);
-        _transactionRepository
-            .Setup(x => x.SetMissingUnitPrice(failing, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(repositoryFailure);
+        _failures[failing] = repositoryFailure;
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             CreateService().RecoverMissingPricesAsync([failing], _userId, TestContext.Current.CancellationToken));
@@ -174,9 +228,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         _priceProvider
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(60m);
-        _transactionRepository
-            .Setup(x => x.SetMissingUnitPrice(failing, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(repositoryFailure);
+        _failures[failing] = repositoryFailure;
         _cacheInvalidator
             .Setup(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()))
             .Returns(ValueTask.FromException(new TimeoutException("Cache unavailable.")));
@@ -204,7 +256,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
 
         Assert.Equal(0m, timedOut.UnitPrice);
         Assert.Equal(75m, recovered.UnitPrice);
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(timedOut, It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.DoesNotContain(timedOut, _attempted.Keys);
         _cacheInvalidator.Verify(x => x.InvalidateUser(_userId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -240,7 +292,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         await CreateService().RecoverMissingPricesAsync([transaction], _userId, TestContext.Current.CancellationToken);
 
         Assert.Equal(0m, transaction.UnitPrice);
-        _transactionRepository.Verify(x => x.SetMissingUnitPrice(It.IsAny<InvestmentTransaction>(), It.IsAny<decimal>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Empty(_attempted);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
 
@@ -251,15 +303,11 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         _priceProvider
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(90m);
-        decimal? priceSentToRepository = null;
-        _transactionRepository
-            .Setup(x => x.SetMissingUnitPrice(transaction, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .Callback((InvestmentTransaction _, decimal price, CancellationToken _) => priceSentToRepository = price)
-            .ReturnsAsync(false);
+        _rejected = transaction;
 
         await CreateService().RecoverMissingPricesAsync([transaction], _userId, TestContext.Current.CancellationToken);
 
-        Assert.Equal(90m, priceSentToRepository);
+        Assert.Equal(90m, _attempted[transaction]);
         Assert.Equal(-2m, transaction.UnitPrice);
         _cacheInvalidator.VerifyNoOtherCalls();
     }
@@ -272,9 +320,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
         _priceProvider
             .Setup(x => x.GetPriceInTargetCurrencyAsync(1, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(95m);
-        _transactionRepository
-            .Setup(x => x.SetMissingUnitPrice(rejected, It.IsAny<decimal>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        _rejected = rejected;
 
         await CreateService().RecoverMissingPricesAsync([rejected, saved], _userId, TestContext.Current.CancellationToken);
 
@@ -299,7 +345,7 @@ public class InvestmentTransactionPriceRecoveryServiceTests
                 It.IsAny<CancellationToken>()),
             Times.Once);
 
-    private static InvestmentTransaction Trade(long listingId, string currency, DateOnly tradeDate, decimal unitPrice) => new()
+    private InvestmentTransaction Trade(long listingId, string currency, DateOnly tradeDate, decimal unitPrice) => new(++_nextId)
     {
         UserId = _userId,
         AssetListingId = listingId,

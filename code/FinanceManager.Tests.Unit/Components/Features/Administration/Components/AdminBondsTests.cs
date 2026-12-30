@@ -186,6 +186,20 @@ public sealed class AdminBondsTests : IAsyncDisposable
         Assert.EndsWith("Admin/Bonds", Navigation.Uri);
     }
 
+    [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        var page = Render();
+        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await Row(page, 2).ClickAsync(new());
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await page.InvokeAsync(() => Navigation.NavigateTo("Admin/Bonds"));
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".fm-bonds-panel--open")));
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+    }
+
     // ---- Changing rates
 
     [Theory]

@@ -7,6 +7,7 @@ namespace FinanceManager.Components.Features.Dashboard.Models;
 /// <param name="Rows">Each investment and bond, best first.</param>
 /// <param name="PeriodReturn">Time-weighted return over the range as a fraction, or null when it cannot be calculated.</param>
 /// <param name="YearlyReturn">Money-weighted yearly return as a fraction, or null for a short range or when it cannot be calculated.</param>
+/// <param name="MissingBondNames">Names omitted from the returns, absent in older snapshots.</param>
 public sealed record InvestmentEarningsCardModel(
     PortfolioReturnAttributionStatus Status,
     int Days,
@@ -14,7 +15,8 @@ public sealed record InvestmentEarningsCardModel(
     List<InvestmentEarningsRowModel> Rows,
     InvestmentEarningsRowModel Total,
     decimal? PeriodReturn,
-    decimal? YearlyReturn)
+    decimal? YearlyReturn,
+    string? MissingBondNames = null)
 {
     // A yearly rate stretched from a shorter range says little about a year.
     private const int _minimumDaysForYearlyReturn = 181;
@@ -44,7 +46,8 @@ public sealed record InvestmentEarningsCardModel(
             new("all", "All investments", rows.Sum(row => row.PricesAndInterest), rows.Sum(row => row.ExchangeRates),
                 rows.Sum(row => row.TradingFees), rows.Sum(row => row.PaidIn)),
             periodReturn?.TotalReturn,
-            yearlyReturn?.AnnualizedReturn);
+            yearlyReturn?.AnnualizedReturn,
+            attribution.MissingBonds.Count == 0 ? null : string.Join(", ", attribution.MissingBonds));
     }
 
     private static int CountDays(DateTime start, DateTime end) => (end.Date - start.Date).Days + 1;

@@ -35,10 +35,15 @@ internal class AssetsServiceCurrency(ICashTransactionReader cashTransactionReade
     public Task<List<TimeSeriesModel>> GetAssetsTimeSeries(int userId, Currency currency, DateTime start, DateTime end, InvestmentType investmentType) =>
         investmentType == InvestmentType.Cash ? GetAssetsTimeSeries(userId, currency, start, end) : Task.FromResult(new List<TimeSeriesModel>());
 
-    public async Task<AssetsDistributionResult> GetEndAssetsDistribution(
-        int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken = default)
+    public Task<AssetsDistributionResult> GetEndAssetsDistribution(
+        int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken = default) =>
+        GetEndAssetsDistribution(userId, currency, asOfDate, cancellationToken, null);
+
+    internal async Task<AssetsDistributionResult> GetEndAssetsDistribution(
+        int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken, DashboardCashReads? cashReads)
     {
-        var assets = (await cashTransactionReader.GetPositions(userId, asOfDate, cancellationToken)).Where(p => p.Value > 0m).ToList();
+        var assets = (await (cashReads?.GetPositions(cashTransactionReader, userId, asOfDate, cancellationToken)
+            ?? cashTransactionReader.GetPositions(userId, asOfDate, cancellationToken))).Where(p => p.Value > 0m).ToList();
         if (assets.Count == 0) return new([], []);
 
         var names = (await currencyRepository.GetCurrencies(cancellationToken).ToListAsync(cancellationToken)).ToDictionary(c => c.Id, c => c.ShortName);

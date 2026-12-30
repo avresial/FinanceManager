@@ -1,0 +1,65 @@
+@using FinanceManager.Components.Shared.Helpers
+@using System.Globalization
+
+<MudCard Outlined Class="rounded-lg" Style="@($"height:{Height};")" data-testid="monthly-investing">
+    <div class="investing">
+        <CardInfoTooltip Heading="How much you invest" AriaLabel="About how much you invest"
+                         Text="Purchases of shares, funds and bonds minus sales and redemptions, including trading fees. The 12-month average includes this month so far. If you started later, it begins with your first investment. The streak counts consecutive positive months shown. An empty current month keeps it going. Choose a month for its exact amount.">
+            <MudText Typo="Typo.h6" HtmlTag="h2">How much you invest</MudText>
+        </CardInfoTooltip>
+        @if (_loading)
+        {
+            <div role="status" aria-label="Loading monthly investments"><MudSkeleton Height="48px" Width="65%" /></div>
+        }
+        else if (_model is null)
+        {
+            <div class="message" role="alert">
+                Monthly investments unavailable.
+                <MudButton OnClick="LoadAsync" Color="Color.Primary">Try again</MudButton>
+            </div>
+        }
+        else
+        {
+            @if (_model.MonthsAveraged == 0)
+            {
+                <div class="message">No investments to show in the last 12 months.</div>
+            }
+            else
+            {
+                var values = _model.Amounts;
+                var top = Math.Max(0, values.Max());
+                var span = Math.Max(0.000001m, top - Math.Min(0, values.Min()));
+                var baseline = top * 100 / span;
+                var current = _model.FirstMonth.AddMonths(11);
+                <div class="summary">
+                    <span><b>@MoneyFormatter.FormatNumber(_model.Average)</b> @_currency a month</span>
+                    <span>@_model.Streak @(_model.Streak == 1 ? "month" : "months") in a row</span>
+                </div>
+                <div class="detail" aria-live="polite">
+                    <span>@_model.FirstMonth.AddMonths(_selected).ToString("MMM yyyy", CultureInfo.InvariantCulture) · @MoneyFormatter.Format(values[_selected], _currency)</span>
+                    <span>@_model.MonthsAveraged @(_model.MonthsAveraged == 1 ? "month" : "months") · @current.ToString("MMM", CultureInfo.InvariantCulture) so far</span>
+                </div>
+                <div class="chart" style="@FormattableString.Invariant($"--zero:{baseline:0.####}%")">
+                    @for (int i = 0; i < 12; i++)
+                    {
+                        var index = i;
+                        var month = _model.FirstMonth.AddMonths(i).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+                        var amount = values[i];
+                        var label = $"{month}{(i == 11 ? " so far" : "")}: {MoneyFormatter.Format(amount, _currency)}";
+                        <button type="button" class="month" aria-label="@label" title="@label"
+                                aria-pressed="@(_selected == i ? "true" : "false")" @onclick="() => _selected = index">
+                            <span class="bar @(amount < 0 ? "sale" : "")" style="@FormattableString.Invariant($"height:{Math.Abs(amount) * 100 / span:0.####}%")">
+                                <span>@Compact(amount)</span>
+                            </span>
+                            <span class="tick">@month[0]</span>
+                        </button>
+                    }
+                </div>
+            }
+            @if (_model.SkippedCurrencies.Length > 0)
+            {
+                <div class="note">Skipped @string.Join(", ", _model.SkippedCurrencies) · No exchange rate</div>
+            }
+        }
+    </div>
+</MudCard>

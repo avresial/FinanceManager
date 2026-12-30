@@ -1,29 +1,22 @@
-@using FinanceManager.Components.Features.Portfolio.Models
-@using FinanceManager.Components.Features.Transactions.Investments.HttpClients
-@using FinanceManager.Domain.Assets.Entities
-@inherits PortfolioCardBase<List<InvestmentHoldingModel>>
+@using FinanceManager.Components.Features.Portfolio.HttpClients
+@using FinanceManager.Contracts.Portfolio
+@using FinanceManager.Domain.Identity.Services
+@inherits PortfolioCardBase<PortfolioPricesDto>
 
-<InvestmentHoldingCard Holdings="@(Model ?? [])" Height="@Height" IsLoading="@(Loading && Model is null)"
+<InvestmentHoldingCard Portfolio="Model" Height="@Height" IsLoading="@(Loading && Model is null)"
                        HasError="@Failed" OnRetry="Reload" />
 
 @code {
     [Parameter] public DateTime AsOf { get; set; }
-    [Inject] public required InvestmentTradesHttpClient Trades { get; set; }
+    [Inject] public required InvestmentValuationHttpClient Valuation { get; set; }
+    [Inject] public required ISettingsService Settings { get; set; }
 
     protected override Task OnParametersSetAsync() => Reload();
     private Task Reload() => Refresh(AsOf.Date, AsOf.Date);
 
-    protected override Task<(string Key, Func<Task<List<InvestmentHoldingModel>>> Fetch)> GetRequestAsync(int userId, DateTime start, DateTime end)
+    protected override async Task<(string Key, Func<Task<PortfolioPricesDto>> Fetch)> GetRequestAsync(int userId, DateTime start, DateTime end)
     {
-        async Task<List<InvestmentHoldingModel>> Fetch()
-        {
-            var holdings = await Trades.GetHoldingsAsync(DateOnly.FromDateTime(end));
-            return [.. holdings.Where(h => h.Units != 0)
-                .Select(h => new InvestmentHoldingModel(h.AssetListingId, h.Ticker, h.ExchangeName, h.Currency,
-                    h.Units, h.LatestUnitPrice, h.Value, (AssetType)h.AssetType, h.ValueBasis))
-                .OrderByDescending(h => h.Value)];
-        }
-
-        return Task.FromResult<(string, Func<Task<List<InvestmentHoldingModel>>>)>(($"investment-holdings:v3:{userId}", Fetch));
+        var currency = await Settings.GetCurrencyAsync();
+        return ($"investment-holdings:v4:{userId}:{currency.Id}", () => Valuation.GetHoldingPricesAsync(currency.Id, end));
     }
 }

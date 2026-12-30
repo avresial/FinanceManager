@@ -277,9 +277,9 @@ public class TransactionLogServiceTests
         _bonds.Setup(r => r.GetHistory(_guestId, It.IsAny<OwnerHistoryQuery>(), ct)).ReturnsAsync([new(4, _day.AddHours(2), 3, "", 1, "PLN", "EDO", [])]);
         // The lookahead row (cash 8) is cut from the page, so its balance is never read.
         _cash.Setup(r => r.GetBalancesAfter(_guestId, It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new[] { 9L })), ct))
-            .ReturnsAsync(new Dictionary<long, decimal> { [9] = 120m });
+            .ReturnsAsync(new Dictionary<long, OwnerRunningTotal> { [9] = new(0, _day.AddHours(3), -5, 120m) });
         _bonds.Setup(r => r.GetPositionsAfter(_guestId, It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new[] { 4L })), ct))
-            .ReturnsAsync(new Dictionary<long, decimal> { [4] = 18m });
+            .ReturnsAsync(new Dictionary<long, OwnerRunningTotal> { [4] = new(1, _day.AddHours(2), 3, 18m) });
 
         var page = await Service.GetItemsPage(_guestId, query, ct);
 

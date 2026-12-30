@@ -77,7 +77,9 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
             new CashEntry(3, tomorrow, 8000m) { UserId = _userId, CurrencyId = _currencyId },
             new CashEntry(4, today.AddDays(-2), -300m) { UserId = _userId, CurrencyId = _loanCurrencyId },
             new CashEntry(5, laterToday, -50m) { UserId = _userId, CurrencyId = _loanCurrencyId, Labels = [label] },
-            new CashEntry(6, tomorrow, -75m) { UserId = _userId, CurrencyId = _loanCurrencyId, Labels = [label] });
+            new CashEntry(6, tomorrow, -75m) { UserId = _userId, CurrencyId = _loanCurrencyId, Labels = [label] },
+            new CashEntry(7, today.AddDays(-2), 5000m) { UserId = _userId + 1, CurrencyId = _currencyId },
+            new CashEntry(8, laterToday, -5000m) { UserId = _userId + 1, CurrencyId = _loanCurrencyId, Labels = [label] });
         await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         Authorize("dashboard-cutoff", _userId, UserRole.User);
 
@@ -94,13 +96,17 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         var overview = dateOnlyFirst ? first : second;
         var exact = dateOnlyFirst ? second : first;
         Assert.Equal(1000m - 300m * _eurToPlnRate, exact.NetWorthSeries[^1].Value);
+        Assert.Equal(1000m - 300m * _eurToPlnRate, exact.ClosingBalanceSeries[^1].Value);
+        Assert.Equal(1000m - 300m * _eurToPlnRate, exact.NetCashFlowSeries.Sum(point => point.Value));
+        Assert.Equal(-300m, Assert.Single(exact.LiabilitiesPerPosition).Value);
+        Assert.Equal(1000m, Assert.Single(exact.AssetsPerPosition).Value);
         Assert.Equal(1250m - 350m * _eurToPlnRate, (await Read(dateOnly)).NetWorthSeries[^1].Value);
 
         // An ISO timestamp at the day's last tick (in any offset) means the same range as the bare date.
         var endOfDayInOffset = new DateTimeOffset(end).ToOffset(TimeSpan.FromHours(2)).ToString("O");
         var endOfDay = await Read((start.ToString("O"), endOfDayInOffset));
         Assert.Equal(1250m - 350m * _eurToPlnRate, endOfDay.NetWorthSeries[^1].Value);
-        Assert.Equal(-50m, Assert.Single(endOfDay.LabelsValue, row => row.Name == label.Name).Value);
+        Assert.Equal(100m, Assert.Single(endOfDay.LabelsValue, row => row.Name == label.Name).Value);
 
         // The date-only response is labelled with the UTC midnight start and the inclusive last-tick end.
         Assert.Equal(start, overview.StartDate.ToUniversalTime());
@@ -113,8 +119,11 @@ public class DashboardDefaultRangeCutoffTests(OptionsProvider optionsProvider) :
         Assert.Equal(1250m - 350m * _eurToPlnRate, overview.NetCashFlowSeries.Sum(point => point.Value));
         var liability = Assert.Single(overview.LiabilitiesPerPosition);
         Assert.Equal(("EUR", -350m), (liability.Name, liability.Value));
-        Assert.Equal(-50m, Assert.Single(overview.LabelsValue, row => row.Name == label.Name).Value);
-        Assert.Equal(0m, Assert.Single(exact.LabelsValue, row => row.Name == label.Name).Value);
+        Assert.Equal(-350m, Assert.Single(overview.LiabilitiesPerType).Value);
+        Assert.Equal(1250m, Assert.Single(overview.AssetsPerPosition).Value);
+        Assert.Equal(1250m, Assert.Single(overview.AssetsPerType).Value);
+        Assert.Equal(100m, Assert.Single(overview.LabelsValue, row => row.Name == label.Name).Value);
+        Assert.DoesNotContain(exact.LabelsValue, row => row.Name == label.Name);
         var essential = FinancialLabelClassificationCatalog.EssentialValue;
         Assert.Equal(50m, Assert.Single(overview.ExpenseDistribution, row => row.Name == essential).Value);
         Assert.DoesNotContain(exact.ExpenseDistribution, row => row.Name == essential);

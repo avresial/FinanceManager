@@ -7,6 +7,11 @@ namespace FinanceManager.Components.Features.Portfolio.HttpClients;
 
 public class InvestmentValuationHttpClient(HttpClient httpClient)
 {
+    public async Task<PortfolioPricesDto> GetHoldingPricesAsync(int currencyId, DateTime date) =>
+        await httpClient.GetFromJsonAsync<PortfolioPricesDto>(
+            $"{httpClient.BaseAddress}api/InvestmentValuation/HoldingPrices/{currencyId}/{date:yyyy-MM-dd}")
+            ?? throw new InvalidOperationException("Missing portfolio prices.");
+
     /// <summary>
     /// Per-transaction valuations of the caller's Buy trades among <paramref name="transactionIds"/> (linked to an account or not), in
     /// server order; the server accepts up to 200 ids per request. An empty list means nothing could

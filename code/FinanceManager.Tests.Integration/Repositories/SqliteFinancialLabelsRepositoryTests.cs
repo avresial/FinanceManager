@@ -63,4 +63,43 @@ public sealed class SqliteFinancialLabelsRepositoryTests
         Assert.Empty(await repository.GetPage(1, -1, cancellationToken));
         Assert.Empty(commands);
     }
+
+    [Fact]
+    public async Task RequestedLabels_KeepClassificationsAndCatalogOrder_WithLargeIdSet()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync(cancellationToken);
+        var commands = new List<string>();
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(connection)
+            .LogTo(commands.Add, [RelationalEventId.CommandExecuted])
+            .Options;
+        await using var context = new AppDbContext(options);
+        await context.Database.EnsureCreatedAsync(cancellationToken);
+        context.FinancialLabels.AddRange(
+            new FinancialLabel
+            {
+                Id = 3000,
+                Name = "Classified",
+                Classifications =
+                [
+                    new() { Kind = "First", Value = "One" },
+                    new() { Kind = "Second", Value = "Two" }
+                ]
+            },
+            new FinancialLabel { Id = 2, Name = "Excluded" },
+            new FinancialLabel { Id = 1, Name = "Included" });
+        await context.SaveChangesAsync(cancellationToken);
+        context.ChangeTracker.Clear();
+        var repository = new FinancialLabelsRepository(context);
+        int[] ids = [.. Enumerable.Range(3, 2998).Reverse(), 1];
+        commands.Clear();
+
+        var labels = await repository.GetLabelsByIds(ids, cancellationToken);
+        Assert.Equal([1, 3000], labels.Select(x => x.Id));
+        Assert.Equal(["First", "Second"], labels[1].Classifications.Select(x => x.Kind).Order(StringComparer.Ordinal));
+        Assert.Empty(context.ChangeTracker.Entries());
+        Assert.Contains("WHERE", Assert.Single(commands), StringComparison.Ordinal);
+    }
 }

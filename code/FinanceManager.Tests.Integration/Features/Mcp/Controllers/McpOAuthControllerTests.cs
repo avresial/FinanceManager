@@ -1,5 +1,6 @@
 using FinanceManager.Api.Features.Identity.Controllers;
 using FinanceManager.Api.Features.Identity.Services;
+using FinanceManager.Api.Features.Mcp.OAuth;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Repositories;
 using FinanceManager.Infrastructure.Features.Mcp.OAuth;
@@ -301,6 +302,24 @@ public sealed class McpOAuthControllerTests : IDisposable
 
         using var scope = _app.Services.CreateScope();
         Assert.Empty(scope.ServiceProvider.GetRequiredService<AppDbContext>().Set<OpenIddictEntityFrameworkCoreAuthorization>());
+    }
+
+    [Fact]
+    public async Task FullStore_RefusesBeforeShowingAConsentForm()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var browser = CreateBrowser();
+        var url = AuthorizationUrl(_clientId, _callback, true, out _);
+        await SignIn(browser, url, ct);
+        var store = _app.Services.GetRequiredService<McpOAuthConsentStore>();
+        for (var i = 0; i < 4096; i++)
+            Assert.NotNull(store.Create(_userId, "session", _callback, []));
+
+        var response = await browser.GetAsync(url, ct);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var message = await response.Content.ReadAsStringAsync(ct);
+        Assert.Contains("Try again in a few minutes", message);
+        Assert.DoesNotContain("<form", message);
     }
 
     [Fact]

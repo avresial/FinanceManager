@@ -1,7 +1,6 @@
+using FinanceManager.Infrastructure.Features.Mcp.OAuth;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.Extensions.Primitives;
-using System.Globalization;
-using System.Text;
 using System.Text.Encodings.Web;
 
 namespace FinanceManager.Api.Features.Mcp.OAuth;
@@ -25,14 +24,8 @@ internal static class McpOAuthConsentPage
         string nonce,
         AntiforgeryTokenSet tokens)
     {
-        var nameRunes = (appName ?? string.Empty).Trim().EnumerateRunes()
-            .Where(rune => Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format))
-            .Take(81).ToArray();
-        var name = nameRunes.Length == 0
-            ? "Unnamed app"
-            : string.Concat(nameRunes.Take(80).Select(rune => rune.ToString())) + (nameRunes.Length > 80 ? "…" : "");
-
-        var callbackHost = redirectUri.IsDefaultPort ? redirectUri.IdnHost : $"{redirectUri.IdnHost}:{redirectUri.Port}";
+        var name = McpConnections.DisplayName(appName);
+        var callbackHost = McpConnections.CallbackHost(redirectUri);
         var inputs = string.Concat(parameters.SelectMany(pair => pair.Value.Select(value => Hidden(pair.Key, value))));
         var refresh = hasOfflineAccess
             ? "<p>The app can renew access after you leave FinanceManager.</p>"
@@ -70,7 +63,7 @@ internal static class McpOAuthConsentPage
                         <button class="allow" type="submit" name="{{DecisionField}}" value="allow">Allow</button>
                         <button type="submit" name="{{DecisionField}}" value="deny">Don't allow</button>
                     </form>
-                    <p>To disconnect later, remove FinanceManager in the app’s connector settings. Issued access may continue until it expires. FinanceManager has no self-service page for revoking access.</p>
+                    <p>To disconnect later, go to <a href="/UserSettings#connected-apps">Connected apps in User settings</a>.</p>
                 </main>
             </body>
             </html>

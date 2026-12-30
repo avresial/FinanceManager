@@ -134,3 +134,5 @@ A measured value is the P95 of the slowest endpoint in the group in that run.
 **Comparing a later run:** run the [`--latency` mode](quality/benchmarks.md#single-request-latency) warm and cold, twice at different times, on the same class of computer while it is otherwise quiet. A target is missed when an endpoint's P95 is above it in both runs. The targets are wide, so also compare each endpoint with the report to see a slowdown that still fits. The demo data is generated from the day it is seeded and was not committed, so a later run on a fresh six-month seed has data of the same shape, not the same rows: treat small differences as noise, and compare before and after a change on one kept seed. A different computer, runtime, history length or database needs its own measurement before its numbers mean anything here.
 
 The objective is not a CI gate. **Tightening these targets is open and needs the user's agreement.**
+
+See the [external development measurement](../performance/1433-development-latency/README.md) for the liveness baseline and two in-memory demo runs.

@@ -13,6 +13,10 @@ The CI workflow ([ci.yml](../../../.github/workflows/ci.yml)) auto-deploys to tw
 
 A merge to `develop` starts build, unit tests, code-quality, security-scan, integration tests, architecture tests and publish at the same time. Deploying to the dev app starts only after publish and all checks succeed. The same chain runs for `main` and deploys to prod. Pull requests run build/tests only and never deploy.
 
+Each environment runs one deploy at a time. Inside the lock, [CheckDeployment.cs](../../../scripts/CheckDeployment.cs) checks Actions history for push runs of descendant commits on the same branch. If a newer run reached EF migrations, even if its upload failed, the older job reports a notice and skips migration, download and upload. Queued jobs and failed checks alone do not block deployment. Missing branch ancestry or API errors stop deployment.
+
+Retry the same revision if needed. For a deliberate rollback, push a **revert commit** through the usual review process and check schema compatibility first. Do not rerun an old workflow to roll back. The guard relies on retained Actions job history and the workflow and migration step names.
+
 ## One-time setup for the develop environment
 
 1. **Create the Azure Web App** (Free F1 tier):
@@ -81,7 +85,7 @@ The current configuration supports one active signing certificate and one active
 5. Verify discovery, complete a new OAuth connection, refresh it once, and call `who_am_i` before restoring traffic.
 6. Retain the old certificates only for the audited recovery period, then destroy them through the secret store. Never commit either certificate or password to the repository.
 
-Because old encrypted refresh tokens cannot be used after the key change, connected MCP clients must authorize again. Normal Finance Manager logout ends the browser/SPA session but does not revoke an independent MCP grant; users disconnect in their AI client, while operators revoke compromised MCP grants in the OpenIddict store.
+Because old encrypted refresh tokens cannot be used after the key change, connected MCP clients must authorize again. Normal Finance Manager logout ends the browser/SPA session but does not revoke an independent MCP grant; users can end individual grants under User settings → Connected apps, while operators revoke compromised MCP grants in the OpenIddict store.
 
 ## Health probes
 

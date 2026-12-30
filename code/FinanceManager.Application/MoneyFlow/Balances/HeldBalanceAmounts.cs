@@ -11,13 +11,13 @@ internal static class HeldBalanceAmounts
 {
     // Resolves each distinct currency id once; unknown ids are reported in a single warning and left out of the flows.
     public static async Task<Dictionary<int, Currency>> ResolveCurrenciesAsync(
-        IEnumerable<int> currencyIds, ICurrencyRepository currencyRepository, ILogger logger)
+        IEnumerable<int> currencyIds, ICurrencyRepository currencyRepository, ILogger logger, CancellationToken cancellationToken = default)
     {
         Dictionary<int, Currency> currencies = [];
         List<int> unknownCurrencyIds = [];
         foreach (var currencyId in currencyIds.Distinct())
         {
-            if (await currencyRepository.GetCurrency(currencyId) is Currency entryCurrency)
+            if (await currencyRepository.GetCurrency(currencyId, cancellationToken) is Currency entryCurrency)
                 currencies[currencyId] = entryCurrency;
             else
                 unknownCurrencyIds.Add(currencyId);
@@ -37,16 +37,30 @@ internal static class HeldBalanceAmounts
                 amounts.Add(new MoneyFlowAmount(date.Date, position.Value, currency));
     }
 
-    public static void AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
-        BondDashboardContext context, PooledBondValuation valuation)
+    public static IReadOnlyList<string> AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
+        BondDashboardContext context, PooledBondValuation valuation) =>
+        AddBonds(amounts, date, positions, context, valuation, out _);
+
+    public static IReadOnlyList<string> AddBonds(List<MoneyFlowAmount> amounts, DateTime date, IEnumerable<OwnerLedgerPosition> positions,
+        BondDashboardContext context, PooledBondValuation valuation, out decimal principal)
     {
+        principal = 0m;
+        List<string> missingBonds = [];
         var day = DateOnly.FromDateTime(date);
         foreach (var position in positions)
         {
             if (position.Value == 0m) continue;
-            var value = valuation.ValueOn(position, day);
-            if (value != 0m)
-                amounts.Add(new MoneyFlowAmount(date.Date, value, context.GetDetails(position.PartitionId).Currency));
+            var details = context.GetDetails(position.PartitionId);
+            if (!valuation.TryValueOn(position, day, out var value))
+                missingBonds.Add(details.Name);
+            else
+            {
+                principal += position.Value * details.UnitValue;
+                if (value != 0m)
+                    amounts.Add(new MoneyFlowAmount(date.Date, value, details.Currency));
+            }
         }
+
+        return missingBonds;
     }
 }

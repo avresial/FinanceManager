@@ -14,8 +14,8 @@ namespace FinanceManager.Components.Features.Portfolio.Components;
 public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
 {
     [Parameter] public DividendPaymentDto? Payment { get; set; }
-    [Parameter] public IReadOnlyList<DividendHoldingOption>? Holdings { get; set; }
-    [Parameter] public IReadOnlyList<string>? AvailableCurrencies { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    private bool _confirmDelete;
     [Parameter] public string DefaultCurrency { get; set; } = string.Empty;
     [Parameter] public bool FocusAmountOnOpen { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
@@ -48,14 +48,6 @@ public partial class DividendPaymentFormBody : ComponentBase, IAsyncDisposable
     protected override Task OnInitializedAsync()
     {
         _focusAmountPending = FocusAmountOnOpen;
-        if (Holdings is not null && AvailableCurrencies is not null)
-        {
-            _holdings = [.. Holdings];
-            _availableCurrencies = [.. AvailableCurrencies];
-            InitializeFields();
-            return Task.CompletedTask;
-        }
-
         return LoadLookupsAsync();
     }
 

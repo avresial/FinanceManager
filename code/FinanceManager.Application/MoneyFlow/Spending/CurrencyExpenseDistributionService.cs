@@ -11,16 +11,20 @@ namespace FinanceManager.Application.MoneyFlow.Spending;
 
 public class CurrencyExpenseDistributionService(ICashTransactionReader cashTransactionReader, IFinancialLabelsRepository financialLabelsRepository) : IExpenseDistributionServiceTyped
 {
-    public async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end)
+    public Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
+        GetExpenseDistribution(userId, currency, start, end, cancellationToken, new DashboardCashReads());
+
+    internal async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end, CancellationToken cancellationToken, DashboardCashReads cashReads)
     {
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
-        var labelsById = (await financialLabelsRepository.GetLabels().ToListAsync()).ToDictionary(label => label.Id);
+        var labelsById = (await financialLabelsRepository.GetLabels(cancellationToken).ToListAsync(cancellationToken)).ToDictionary(label => label.Id);
         Dictionary<string, decimal> totals = [];
         Dictionary<int, string?> singleLabelCategories = [];
 
-        foreach (var entry in await cashTransactionReader.GetLabeledEntries(userId, start, end, endInclusive: true, outflowsOnly: true))
+        foreach (var entry in await cashReads.GetOutflows(cashTransactionReader, userId, start, end, cancellationToken))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var labelIds = entry.LabelIds;
             if (labelIds.Count == 0) continue;
 

@@ -24,7 +24,7 @@ internal static class MoneyFlowConversion
         MoneyFlowRateCache rateCache,
         ILogger logger,
         ISet<string>? skippedCurrencies = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool fillBeforeFirstRate = true)
     {
         Dictionary<DateTime, decimal> result = [];
         if (flows.Count == 0) return result;
@@ -35,7 +35,7 @@ internal static class MoneyFlowConversion
         {
             cancellationToken.ThrowIfCancellationRequested();
             var source = ToMajor(group.First().Currency).Major;
-            var rates = await rateCache.GetAsync(source, targetMajor, start, end, cancellationToken);
+            var rates = await rateCache.GetAsync(source, targetMajor, start, end, cancellationToken, fillBeforeFirstRate);
 
             var skipped = 0;
             foreach (var flow in group)

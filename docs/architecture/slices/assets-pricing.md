@@ -71,11 +71,10 @@ flowchart TB
 ```mermaid
 flowchart LR
     R["GetPricePerUnitSeriesAsync(listing, currency, range)"] --> QS["Quotes in range<br/>(ingest once if a price is missing)<br/>+ seed quote before the range"]
-    QS --> FXP["Per source currency other than the target:<br/>one range FX request"]
-    FXP --> FILL["Carry each rate forward<br/>(not onto today) · backfill leading<br/>days with the earliest rate"]
-    FXP -->|"no rate anywhere in range"| ONE["One whole-range conversion at the end date<br/>(may use the USD fallback)"]
-    FILL & ONE --> DAY["Each day: latest known quote × that day's rate<br/>day skipped when no quote or rate"]
-    DAY -->|"a quote was found by the range end"| END["Range end re-priced through the point path<br/>(GetPricePerUnitAsync; written as 0<br/>when NotFound or NotYetPublished)"]
+    QS --> FXP["Per source currency other than the target:<br/>one range FX request with a seven-day lead-in"]
+    FXP --> FILL["Carry each rate forward<br/>and backfill leading days with the earliest rate"]
+    FILL --> DAY["Each day: latest known quote × that day's rate<br/>day skipped when no quote or rate"]
+    DAY -->|"a quote was found by the range end"| END["Closing market quote × exact FX<br/>or a rate up to seven days old if publication is pending.<br/>Skip if unavailable. No USD substitution."]
 ```
 
 Chart series never resolve FX per day, because a per-day fallback multiplied the provider chain by the range length and pushed chart requests past the client timeout.
@@ -113,7 +112,7 @@ flowchart TB
 ```mermaid
 flowchart TB
     subgraph Find["Find an instrument"]
-        DS["InvestmentInstrumentDiscoveryService<br/>OpenFIGI identity/venues + Alpha Vantage symbol search, merged<br/>search: cached 15 min, degraded results too<br/>admin venue expansion: cached only when complete"]
+        DS["InvestmentInstrumentDiscoveryService<br/>OpenFIGI identity/venues + Alpha Vantage symbol search, merged<br/>complete results cached for 15 minutes"]
     end
     subgraph Write["Write to the catalog"]
         U["User investment import<br/>InstrumentImportService"]
@@ -187,7 +186,7 @@ Portfolio valuation reads stored closing quotes and bounded batches of quote his
 | Neither symbol nor listing names a currency | That symbol is skipped with a warning |
 | Provider returns nothing / errors / times out | Error recorded on the symbol; next symbol by priority |
 | As-of date is Saturday or Sunday | Priced from the last market day; weekend-only windows never fetch |
-| Today's FX rate not yet published | `NotYetPublished` with a retry time; totals omit the position |
+| Today's FX rate not yet published | Exact points return `NotYetPublished` with a retry time. The series can use a prior rate without caching that conversion |
 | Historical FX missing | USD fallback amount through `GetPricePerUnitAsync`; the quote→USD lookup can itself be `NotYetPublished` or `NotFound` ([R4](../11-risks-and-technical-debt.md)) |
 | GBX listing | Multiplier 0.01 stores GBP prices; manual prices are stored in GBP too. A manual price saved as GBX before #1415 has no exchange rate and must be saved again |
 | Manual price removed on a day without a saved market price | The day is empty again and can be fetched under the usual rules (A11); until then the last known price is carried |
@@ -236,6 +235,10 @@ Administrator import persists both resolved and failed diagnostic mappings, whil
 | `DELETE listings/{listingId}/prices/manual/{yyyy-MM-dd}` | 204, or 404 when the day has no manual price |
 
 Rows without a problem are saved in one step even when others are refused, so one typing mistake does not lose the rest. `row` starts at 0. `reason` is `InvalidPrice`, `InvalidDay` (in the future, on a weekend, or before 1900), `UnknownListing`, `ListingWithoutCurrency`, `WrongCurrency` or `Duplicate`. Every row that shares its listing and day with another valid row is a `Duplicate` and none of them is saved, because nothing tells which price is right. `currency` can be left out; when given it must be the listing's trading currency. A request that cannot be read, such as one with an impossible date, is refused as a whole with 400. When another request saves the same day at the same moment, nothing is saved and the answer is 409. Listings and existing manual prices are each read once per request.
+
+### Instrument picker discovery
+
+Concurrent searches for the same normalized query and OpenFIGI enablement share the provider lookup within one host. The lookup has its own service scope and continues while a caller is still waiting. Complete provider answers use the existing 15-minute cache. A partial response after a provider failure is returned to the current callers and a subsequent search can retry it. Each picker request reads the current catalog in its own scope, ranks its options and issues fresh external selection IDs. See [discovery](../../../code/FinanceManager.Application/Assets/Discovery/InvestmentInstrumentDiscoveryService.cs) and [picker search](../../../code/FinanceManager.Application/Assets/Discovery/InvestmentInstrumentSearchService.cs).
 
 ### Admin catalog discovery
 

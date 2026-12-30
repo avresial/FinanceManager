@@ -26,7 +26,10 @@ public class NetWorthService(
     MoneyFlowRateCache rateCache,
     ILogger<NetWorthService> logger) : INetWorthService
 {
-    public async Task<decimal?> GetNetWorth(int userId, Currency currency, DateTime date)
+    public async Task<decimal?> GetNetWorth(int userId, Currency currency, DateTime date) =>
+        (await GetNetWorthPoint(userId, currency, date)).Value;
+
+    public async Task<TimeSeriesModel> GetNetWorthPoint(int userId, Currency currency, DateTime date)
     {
         date = DashboardReadCutoff.Clamp(date, DateTime.UtcNow);
 
@@ -42,23 +45,28 @@ public class NetWorthService(
         var bondValuation = new PooledBondValuation(bondDashboardContext, priceDate);
         List<MoneyFlowAmount> amounts = [];
         HeldBalanceAmounts.AddCash(amounts, date, cash, currencies);
-        HeldBalanceAmounts.AddBonds(amounts, date, bondPositions, bondDashboardContext, bondValuation);
-        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, date, date, rateCache, logger);
+        var missingBonds = HeldBalanceAmounts.AddBonds(amounts, date, bondPositions, bondDashboardContext, bondValuation);
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, new RateCalculationPeriod(date, date).FxStart, date, rateCache, logger);
 
         var investments = await investmentValuationService.GetUserBalanceSeriesAsync(userId, currency, date.Date, date.Date);
 
-        return Math.Round(converted.GetValueOrDefault(date.Date) + (investments.GetValueOrDefault(date.Date)?.Value ?? 0m), 2);
+        return BuildPoint(date.Date, converted.GetValueOrDefault(date.Date), investments.GetValueOrDefault(date.Date), missingBonds);
     }
 
     public async Task<Dictionary<DateTime, decimal>> GetNetWorth(int userId, Currency currency, DateTime start, DateTime end) =>
         (await GetNetWorthSeries(userId, currency, start, end)).ToDictionary(p => p.DateTime, p => p.Value);
 
-    public async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default)
+    public Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end, ISet<string>? skippedCurrencies = null, CancellationToken cancellationToken = default) =>
+        GetNetWorthSeries(userId, currency, start, end, skippedCurrencies, cancellationToken, null);
+
+    internal async Task<List<TimeSeriesModel>> GetNetWorthSeries(int userId, Currency currency, DateTime start, DateTime end,
+        ISet<string>? skippedCurrencies, CancellationToken cancellationToken, DashboardCashReads? cashReads)
     {
         if (start == new DateTime()) return [];
         end = DashboardReadCutoff.Clamp(end, DateTime.UtcNow);
 
-        var cashWalk = new OwnerLedgerWalk(await cashTransactionReader.GetValueRange(userId, start, end, cancellationToken));
+        var cashWalk = new OwnerLedgerWalk(await (cashReads?.GetValueRange(cashTransactionReader, userId, start, end, cancellationToken)
+            ?? cashTransactionReader.GetValueRange(userId, start, end, cancellationToken)));
         var bondWalk = OwnerLedgerWalk.ForBonds(await bondTransactionReader.GetValueRange(userId, start, end, cancellationToken));
         await PooledBondValuation.LoadDetailsAsync(bondDashboardContext, bondWalk, cancellationToken);
 
@@ -71,24 +79,27 @@ public class NetWorthService(
 
         var currencies = await HeldBalanceAmounts.ResolveCurrenciesAsync(cashWalk.PartitionIds, currencyRepository, logger);
         List<MoneyFlowAmount> amounts = [];
-        List<DateTime> days = [];
+        Dictionary<DateTime, IReadOnlyList<string>> days = [];
         // Keep the walk-back instant for the ledger cutoff. Exchange rates and chart keys use calendar days.
         for (var instant = end; instant >= start; instant = instant.AddDays(-1))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            days.Add(instant.Date);
             HeldBalanceAmounts.AddCash(amounts, instant, cashWalk.At(instant), currencies);
-            HeldBalanceAmounts.AddBonds(amounts, instant, bondWalk.At(instant), bondDashboardContext, bondValuation);
+            days.Add(instant.Date, HeldBalanceAmounts.AddBonds(amounts, instant, bondWalk.At(instant), bondDashboardContext, bondValuation));
         }
 
-        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, start, end, rateCache, logger, skippedCurrencies, cancellationToken);
+        var fxStart = start.Date == end.Date ? new RateCalculationPeriod(start, end).FxStart : start;
+        var converted = await MoneyFlowConversion.SumByDayAsync(amounts, currency, fxStart, end, rateCache, logger, skippedCurrencies, cancellationToken);
         List<TimeSeriesModel> result = [];
-        foreach (var day in days)
-        {
-            var investments = investmentValues.GetValueOrDefault(day);
-            var total = converted.GetValueOrDefault(day) + (investments?.Value ?? 0m);
-            result.Add(new TimeSeriesModel(day, Math.Round(total, 2)) { IsPriced = investments?.IsPriced ?? true });
-        }
+        foreach (var (day, missingBonds) in days)
+            result.Add(BuildPoint(day, converted.GetValueOrDefault(day), investmentValues.GetValueOrDefault(day), missingBonds));
         return result;
     }
+
+    private static TimeSeriesModel BuildPoint(DateTime day, decimal converted, TimeSeriesModel? investments, IReadOnlyList<string> missingBonds) =>
+        new(day, Math.Round(converted + (investments?.Value ?? 0m), 2))
+        {
+            IsPriced = missingBonds.Count == 0 && (investments?.IsPriced ?? true),
+            MissingBonds = missingBonds,
+        };
 }

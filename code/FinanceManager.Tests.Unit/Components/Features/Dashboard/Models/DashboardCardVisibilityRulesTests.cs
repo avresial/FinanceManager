@@ -52,7 +52,7 @@ public class DashboardCardVisibilityRulesTests
     [InlineData(DashboardCards.NetWorth)]
     [InlineData(DashboardCards.NetCashFlow)]
     [InlineData(DashboardCards.ClosingBalance)]
-    [InlineData(DashboardCards.Insights)]
+    [InlineData(DashboardCards.WorthALook)]
     [InlineData(DashboardCards.RecurringTransactions)]
     public void NonDataBackedCards_AreNeverAutoHidden(string cardId)
     {
@@ -62,11 +62,11 @@ public class DashboardCardVisibilityRulesTests
     }
 
     [Fact]
-    public void Expenses_And_Labels_WithNoData_AreAutoHidden()
+    public void EmptyExpensesCollapse_LabelsKeepTheirEmptyState()
     {
         var overview = new DashboardOverviewDto();
 
         Assert.True(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Expenses, overview));
-        Assert.True(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Labels, overview));
+        Assert.False(DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(DashboardCards.Labels, overview));
     }
 }

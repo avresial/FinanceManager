@@ -43,7 +43,7 @@ public class DashboardRefreshIndicatorTests
 
     private static readonly string[] _rangeIndependentCards =
     [
-        DashboardCards.CashFlowForecast, DashboardCards.Insights, DashboardCards.FinancialAlerts,
+        DashboardCards.CashFlowForecast, DashboardCards.WorthALook,
         DashboardCards.RecurringTransactions, DashboardCards.TransactionLog,
     ];
 
@@ -270,7 +270,7 @@ public class DashboardRefreshIndicatorTests
             handler.Complete(0, fresh);
             cut.WaitForAssertion(() => Assert.Equal(420m, DisplayedStock()), _timeout);
             Assert.Same(heldNetWorth, NetWorthModel(cut));
-            cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync("dashboard-overview:v4:1:0",
+            cut.WaitForAssertion(() => snapshots.Verify(x => x.SetAsync("dashboard-overview:v5:1:0",
                 It.Is<DashboardOverviewSnapshot>(snapshot => snapshot.AssetsPerType.Single().Value == 420m)), Times.Once), _timeout);
         }
         Assert.Equal(1, handler.Count);
@@ -401,7 +401,7 @@ public class DashboardRefreshIndicatorTests
             ClosingBalanceSeries = [new(start, 7)],
             LiabilitiesPerType = values,
             LiabilitiesPerPosition = values,
-            LabelsValue = values,
+            LabelsValue = [new("Item", 10)],
             AssetsPerType = values,
             AssetsPerPosition = values,
             ExpenseDistribution = values,
@@ -424,8 +424,7 @@ public class DashboardRefreshIndicatorTests
         AddCardStub<AssetsDistributionOverviewCard>(context, DashboardCards.Assets);
         AddCardStub<LiabilitiesDistributionOverviewCard>(context, DashboardCards.Liabilities);
         AddCardStub<ExpenseDistributionOverviewCard>(context, DashboardCards.Expenses);
-        AddCardStub<FinancialInsightsCarousel>(context, DashboardCards.Insights);
-        AddCardStub<FinancialAlertsCard>(context, DashboardCards.FinancialAlerts);
+        AddCardStub<WorthALookCard>(context, DashboardCards.WorthALook);
         AddCardStub<RecurringTransactionDetectorCard>(context, DashboardCards.RecurringTransactions);
         AddCardStub<TransactionLogCard>(context, DashboardCards.TransactionLog);
         context.ComponentFactories.AddStub<DashboardDatePicker>();

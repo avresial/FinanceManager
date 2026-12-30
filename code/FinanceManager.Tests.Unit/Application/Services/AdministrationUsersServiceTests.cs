@@ -83,6 +83,33 @@ public class AdministrationUsersServiceTests
         _exchange.Verify(x => x.GetExchangeRateAsync(DefaultCurrency.USD, DefaultCurrency.PLN, It.IsAny<DateTime>(), TestContext.Current.CancellationToken), Times.Exactly(2));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task TrackedMoneySummary_ReportsMissingBondAndValuesHealthyBondAcrossUsers(string? dateValue)
+    {
+        var purchase = DateTime.UtcNow.AddDays(-5);
+        var start = DateOnly.FromDateTime(purchase);
+        var end = start.AddYears(1);
+        var healthy = new BondDetails("Healthy bond", "Issuer", start, end,
+            [new() { DateOperator = DateOperator.UntilDate, DateValue = end.ToString("yyyy-MM-dd"), Rate = 0m }])
+        { Id = 1 };
+        var missing = new BondDetails("Unavailable bond", "Issuer", start, end, []) { Id = 2 };
+        missing.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        _bonds.Setup(x => x.GetAllAsync(It.IsAny<CancellationToken>())).Returns(new[] { healthy, missing }.ToAsyncEnumerable());
+        _bondReader.Setup(x => x.GetPositions(1, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new OwnerLedgerPosition(2, 1m, purchase, purchase)]);
+        _bondReader.Setup(x => x.GetPositions(2, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new OwnerLedgerPosition(1, 2m, purchase, purchase)]);
+
+        var summary = await _service.GetTrackedMoneySummary(TestContext.Current.CancellationToken);
+
+        Assert.Equal(200m, summary.Amount);
+        Assert.Equal(["Unavailable bond"], summary.MissingBonds);
+    }
+
     [Fact]
     public async Task TotalTrackedMoney_CancelledDuringConversion_StopsBeforeValuingInvestments()
     {

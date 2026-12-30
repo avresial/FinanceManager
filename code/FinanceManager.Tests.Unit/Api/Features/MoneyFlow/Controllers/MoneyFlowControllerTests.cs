@@ -36,6 +36,10 @@ public class MoneyFlowControllerTests
         _mockCurrencyRepository = new Mock<ICurrencyRepository>();
         _mockCurrencyRepository.Setup(repo => repo.GetCurrencies(It.IsAny<CancellationToken>()))
             .Returns(new[] { DefaultCurrency.PLN, DefaultCurrency.USD }.ToAsyncEnumerable());
+        _mockCurrencyRepository.Setup(repo => repo.GetCurrency(DefaultCurrency.PLN.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultCurrency.PLN);
+        _mockCurrencyRepository.Setup(repo => repo.GetCurrency(DefaultCurrency.USD.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DefaultCurrency.USD);
         _controller = new MoneyFlowController(_mockNetWorthService.Object, _mockLabelsValueService.Object,
             _mockInvestmentRateService.Object, _mockSavingsRateService.Object, _mockBalanceService.Object, _mockCurrencyRepository.Object);
 
@@ -49,15 +53,16 @@ public class MoneyFlowControllerTests
     }
 
     [Fact]
-    public async Task GetSavingsRate_ReturnsRatesForAuthenticatedUser()
+    public async Task GetSavingsRate_ReturnsRatesForAuthenticatedUser_AndForwardsCancellationToken()
     {
         var start = new DateTime(2026, 1, 1);
         var end = start.AddMonths(1);
         var expected = new SavingsRate { Start = start, End = end, Salary = 1000m, Spending = 700m };
-        _mockSavingsRateService.Setup(x => x.GetSavingsRate(_testUserId, DefaultCurrency.PLN, start, end))
+        var ct = TestContext.Current.CancellationToken;
+        _mockSavingsRateService.Setup(x => x.GetSavingsRate(_testUserId, DefaultCurrency.PLN, start, end, ct))
             .Returns(new[] { expected }.ToAsyncEnumerable());
 
-        var result = await _controller.GetSavingsRate(_testUserId, DefaultCurrency.PLN.Id, start, end, TestContext.Current.CancellationToken);
+        var result = await _controller.GetSavingsRate(_testUserId, DefaultCurrency.PLN.Id, start, end, ct);
 
         var okResult = Assert.IsType<OkObjectResult>(result);
         Assert.Same(expected, Assert.IsType<List<SavingsRate>>(okResult.Value).Single());
@@ -69,7 +74,81 @@ public class MoneyFlowControllerTests
         var result = await _controller.GetSavingsRate(_testUserId + 1, DefaultCurrency.PLN.Id, DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
 
         Assert.IsType<ForbidResult>(result);
-        _mockSavingsRateService.Verify(x => x.GetSavingsRate(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()), Times.Never);
+        _mockSavingsRateService.Verify(x => x.GetSavingsRate(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMonthlySavingsRate_ReturnsRatesForAuthenticatedUser_AndForwardsCancellationToken()
+    {
+        var start = new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
+        var expected = new SavingsRate { Start = start, End = end, Salary = 1000m, Spending = 700m };
+        var ct = TestContext.Current.CancellationToken;
+        _mockSavingsRateService.Setup(x => x.GetMonthlySavingsRates(_testUserId, DefaultCurrency.PLN, start, end, ct))
+            .ReturnsAsync([expected]);
+
+        var result = await _controller.GetMonthlySavingsRate(_testUserId, DefaultCurrency.PLN.Id, start, end, ct);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        Assert.Same(expected, Assert.IsAssignableFrom<IReadOnlyList<SavingsRate>>(okResult.Value).Single());
+    }
+
+    [Fact]
+    public async Task GetMonthlySavingsRate_ForDifferentUserOrUnknownCurrency_ReturnsForbidOrNotFound()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var forbidden = await _controller.GetMonthlySavingsRate(_testUserId + 1, DefaultCurrency.PLN.Id, DateTime.Today, DateTime.Today, ct);
+        var notFound = await _controller.GetMonthlySavingsRate(_testUserId, 999, DateTime.Today, DateTime.Today, ct);
+
+        Assert.IsType<ForbidResult>(forbidden);
+        Assert.IsType<NotFoundResult>(notFound);
+        _mockSavingsRateService.Verify(x => x.GetMonthlySavingsRates(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task GetMonthlyInvestmentRate_ReturnsRatesForAuthenticatedUser_AndForwardsCancellationToken()
+    {
+        var start = new DateTime(2025, 8, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 7, 20, 0, 0, 0, DateTimeKind.Utc);
+        var expected = new InvestmentRate { Start = start, End = end, Salary = 1000m, InvestmentsChange = 250m };
+        var ct = TestContext.Current.CancellationToken;
+        _mockInvestmentRateService.Setup(x => x.GetMonthlyInvestmentRates(_testUserId, DefaultCurrency.PLN, start, end, ct))
+            .ReturnsAsync([expected]);
+
+        var result = await _controller.GetMonthlyInvestmentRate(_testUserId, DefaultCurrency.PLN.Id, start, end, ct);
+
+        var okResult = Assert.IsType<OkObjectResult>(result);
+        Assert.Same(expected, Assert.IsAssignableFrom<IReadOnlyList<InvestmentRate>>(okResult.Value).Single());
+    }
+
+    [Fact]
+    public async Task GetMonthlyInvestmentRate_ForDifferentUserOrUnknownCurrency_ReturnsForbidOrNotFound()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var forbidden = await _controller.GetMonthlyInvestmentRate(_testUserId + 1, DefaultCurrency.PLN.Id, DateTime.Today, DateTime.Today, ct);
+        var notFound = await _controller.GetMonthlyInvestmentRate(_testUserId, 999, DateTime.Today, DateTime.Today, ct);
+
+        Assert.IsType<ForbidResult>(forbidden);
+        Assert.IsType<NotFoundResult>(notFound);
+        _mockInvestmentRateService.Verify(x => x.GetMonthlyInvestmentRates(It.IsAny<int>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(12)]
+    public async Task GetMonthlyRates_InvalidRange_ReturnsBadRequest(int endMonthOffset)
+    {
+        var start = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = start.AddMonths(endMonthOffset);
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.IsType<BadRequestObjectResult>(
+            await _controller.GetMonthlySavingsRate(_testUserId, DefaultCurrency.PLN.Id, start, end, ct));
+        Assert.IsType<BadRequestObjectResult>(
+            await _controller.GetMonthlyInvestmentRate(_testUserId, DefaultCurrency.PLN.Id, start, end, ct));
+
+        _mockSavingsRateService.VerifyNoOtherCalls();
+        _mockInvestmentRateService.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -77,7 +156,7 @@ public class MoneyFlowControllerTests
     {
         // Arrange
         DateTime date = new(2000, 1, 1);
-        _mockNetWorthService.Setup(repo => repo.GetNetWorth(_testUserId, DefaultCurrency.PLN, date)).ReturnsAsync(1);
+        _mockNetWorthService.Setup(repo => repo.GetNetWorthPoint(_testUserId, DefaultCurrency.PLN, date)).ReturnsAsync(new TimeSeriesModel(date, 1));
 
         // Act
         var result = await _controller.GetNetWorth(_testUserId, DefaultCurrency.PLN.Id, date, TestContext.Current.CancellationToken);
@@ -93,11 +172,8 @@ public class MoneyFlowControllerTests
         // Arrange
         DateTime startDate = new(2000, 1, 1);
         DateTime endDate = new(2000, 2, 1);
-        Dictionary<DateTime, decimal> netWorth = new()
-        {
-            { startDate, 1 }
-        };
-        _mockNetWorthService.Setup(repo => repo.GetNetWorth(_testUserId, DefaultCurrency.PLN, startDate, endDate)).ReturnsAsync(netWorth);
+        _mockNetWorthService.Setup(repo => repo.GetNetWorthSeries(_testUserId, DefaultCurrency.PLN, startDate, endDate, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new TimeSeriesModel(startDate, 1)]);
 
         // Act
         var result = await _controller.GetNetWorth(_testUserId, DefaultCurrency.PLN.Id, startDate, endDate, TestContext.Current.CancellationToken);
@@ -164,8 +240,8 @@ public class MoneyFlowControllerTests
     {
         DateTime startDate = new(2000, 1, 1);
         DateTime endDate = new(2000, 2, 1);
-        _mockBalanceService.Setup(repo => repo.GetNetCashFlow(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>()))
-            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.UnionWith(["USD", "EUR", "usd", "X\r\n"]))
+        _mockBalanceService.Setup(repo => repo.GetNetCashFlow(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>, CancellationToken>((_, _, _, _, codes, _) => codes.UnionWith(["USD", "EUR", "usd", "X\r\n"]))
             .ReturnsAsync([new()]);
 
         var result = await _controller.GetNetCashFlow(_testUserId, DefaultCurrency.PLN.Id, startDate, endDate, null, TestContext.Current.CancellationToken);

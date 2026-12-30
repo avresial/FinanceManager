@@ -18,7 +18,7 @@ public class FinancialLabelController(
     ILabelSuggestionAiService labelSuggestionAiService,
     ILabelChangeService labelChangeService) : ControllerBase
 {
-    private const string _salaryUseMessage = "It is used to find salary payments for the What you keep and Investment rate cards.";
+    private const string _salaryUseMessage = "It is used to find salary payments for the What you keep and Investment paycheck cards.";
 
     [HttpGet("get-by-id")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FinancialLabel))]

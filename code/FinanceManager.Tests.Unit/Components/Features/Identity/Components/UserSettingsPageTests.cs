@@ -25,6 +25,37 @@ namespace FinanceManager.Tests.Unit.Components.Features.Identity.Components;
 [Trait("Category", "Unit")]
 public class UserSettingsPageTests
 {
+    [Fact]
+    public async Task ConnectedApps_EncodesTheNameAndOnlyDeletesAfterConfirmation()
+    {
+        await using var context = new BunitContext();
+        var deletes = 0;
+        var (page, _, _, _) = RenderPage(context, CreateUsers(), request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/connected-apps")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new[] { new { id = "grant", name = "<script>app</script>" } })
+                };
+            if (request.Method != HttpMethod.Delete || request.RequestUri?.AbsolutePath != "/api/connected-apps/grant")
+                return null;
+            return new HttpResponseMessage(++deletes == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.NoContent);
+        });
+
+        Assert.Empty(page.FindAll("#connected-apps script"));
+        Assert.Contains("<script>app</script>", page.Find("#connected-apps").TextContent);
+        Assert.Contains("unknown host", page.Find("#connected-apps").TextContent);
+        page.Find("#connected-apps button").Click();
+        page.Find("#connected-apps button").Click();
+        Assert.Equal(0, deletes);
+        page.Find("#connected-apps button").Click();
+        page.Find("#connected-apps .confirm").Click();
+        Assert.Single(page.FindAll("#connected-apps [role=alert]"));
+        page.Find("#connected-apps .confirm").Click();
+        Assert.Equal(2, deletes);
+        Assert.Contains("No apps connected", page.Find("#connected-apps").TextContent);
+    }
+
     [Theory]
     [InlineData(11, false)]
     [InlineData(12, true)]
@@ -639,6 +670,7 @@ public class UserSettingsPageTests
         context.Services.AddMudServices();
         var messages = context.AddStatusMessages();
         context.Services.AddSingleton(http);
+        context.Services.AddSingleton(new UserHttpClient(http));
         context.Services.AddSingleton(users.Object);
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton(new CurrencyHttpClient(http));
@@ -656,7 +688,9 @@ public class UserSettingsPageTests
         {
             return slow?.Invoke(request) ?? Task.FromResult(respond?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = request.RequestUri?.AbsolutePath == "/.well-known/mcp.json"
+                Content = request.RequestUri?.AbsolutePath == "/api/connected-apps"
+                    ? JsonContent.Create(Array.Empty<object>())
+                    : request.RequestUri?.AbsolutePath == "/.well-known/mcp.json"
                     ? JsonContent.Create(new { mcp_endpoint = "https://finance.example.test/mcp" })
                     : JsonContent.Create(new List<Currency> { DefaultCurrency.PLN, DefaultCurrency.USD })
             });

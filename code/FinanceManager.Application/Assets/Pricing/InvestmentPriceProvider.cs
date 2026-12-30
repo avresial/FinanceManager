@@ -1,3 +1,5 @@
+using FinanceManager.Application.Currencies.ExchangeRates;
+using FinanceManager.Application.MoneyFlow;
 using FinanceManager.Domain.Assets.Entities;
 using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
@@ -52,7 +54,8 @@ public class InvestmentPriceProvider(
         long assetListingId,
         Currency targetCurrency,
         DateTime asOf,
-        CancellationToken ct, bool allowUsdFallback, PointPriceBatch? batch = null)
+        CancellationToken ct, bool allowUsdFallback, PointPriceBatch? batch = null,
+        IReadOnlyDictionary<string, decimal>? closingRates = null)
     {
         ct.ThrowIfCancellationRequested();
         if (assetListingId <= 0) return new InvestmentPriceResult.NotFound();
@@ -63,7 +66,7 @@ public class InvestmentPriceProvider(
 
         if (batch is not null && batch.Keys.GetValueOrDefault(assetListingId) == cacheKey
             && batch.Quotes.TryGetValue(assetListingId, out var stored))
-            return await ConvertAndCacheAsync(stored, targetCurrency, asOf, cacheKey, ct, allowUsdFallback, batch.Currencies);
+            return await ConvertAndCacheAsync(stored, targetCurrency, asOf, cacheKey, ct, allowUsdFallback, batch.Currencies, closingRates);
 
         var listing = await listingRepository.Get(assetListingId, ct);
         if (listing is null) return new InvestmentPriceResult.NotFound();
@@ -82,7 +85,7 @@ public class InvestmentPriceProvider(
 
         if (quote is null) return new InvestmentPriceResult.NotFound();
 
-        return await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback);
+        return await ConvertAndCacheAsync(quote, targetCurrency, asOf, cacheKey, ct, allowUsdFallback, closingRates: closingRates);
     }
 
     public async Task<IReadOnlyDictionary<long, decimal>> GetPricesPerUnitAsync(
@@ -188,6 +191,36 @@ public class InvestmentPriceProvider(
         return prices;
     }
 
+    // One read per day that takes only the latest quote of each listing: one read over all days would load every quote between them.
+    public async Task<IReadOnlyDictionary<(long ListingId, DateTime Date), decimal>> GetStoredPricesInTargetCurrencyAsync(
+        IReadOnlyCollection<(long ListingId, DateTime Date)> requests,
+        Currency targetCurrency,
+        CancellationToken ct = default)
+    {
+        Dictionary<(long ListingId, DateTime Date), decimal> prices = [];
+        foreach (var day in requests.Where(request => request.ListingId > 0).GroupBy(request => request.Date))
+        {
+            ct.ThrowIfCancellationRequested();
+            Dictionary<long, string> missing = [];
+            foreach (var (listingId, date) in day)
+            {
+                var cacheKey = CacheKey(listingId, targetCurrency, date);
+                if (cache.TryGetValue(cacheKey, out decimal cached)) prices[(listingId, date)] = cached;
+                else missing[listingId] = cacheKey;
+            }
+            if (missing.Count == 0) continue;
+
+            var quotes = await priceQuoteRepository.GetLatestOnOrBefore(missing.Keys, DayEnd(MarketCalendar.LastMarketDay(day.Key)), ct);
+            foreach (var (listingId, quote) in quotes)
+            {
+                if (quote.Price <= 0m || !string.Equals(quote.Currency, targetCurrency.ShortName, StringComparison.OrdinalIgnoreCase)) continue;
+                prices[(listingId, day.Key)] = quote.Price;
+                cache.Set(missing[listingId], quote.Price, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = _cacheTtl });
+            }
+        }
+        return prices;
+    }
+
     // Guest databases reuse listing ids but contain independently seeded quotes.
     private string CacheKey(long assetListingId, Currency targetCurrency, DateTime asOf)
     {
@@ -204,10 +237,15 @@ public class InvestmentPriceProvider(
         string cacheKey,
         CancellationToken ct,
         bool allowUsdFallback,
-        Dictionary<string, Currency>? currencies = null)
+        Dictionary<string, Currency>? currencies = null,
+        IReadOnlyDictionary<string, decimal>? closingRates = null)
     {
         var (result, direct) = await ConvertAsync(quote.Price, quote.Currency, targetCurrency, asOf, ct, allowUsdFallback, currencies);
         ct.ThrowIfCancellationRequested();
+
+        // A series may use a prior rate for the actual closing quote. Never cache it as an exact point.
+        if (result is InvestmentPriceResult.NotYetPublished && closingRates is not null && closingRates.TryGetValue(quote.Currency, out var rate))
+            return Priced(quote.Price * rate);
 
         // A USD-fallback value is not denominated in the target currency, so caching it under the
         // target-currency key would serve mislabelled amounts for the whole TTL. A pending current-
@@ -355,33 +393,19 @@ public class InvestmentPriceProvider(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var fxStart = new RateCalculationPeriod(startDate, endDate).FxStart;
+        var closingFxStart = new RateCalculationPeriod(endDate, endDate).FxStart;
+        Dictionary<string, decimal> closingRates = new(StringComparer.OrdinalIgnoreCase);
         foreach (var name in sourceCurrencyNames)
         {
             ct.ThrowIfCancellationRequested();
             var fromCurrency = await currencyRepository.GetOrAdd(name, name, ct);
-            var rates = await currencyExchangeService.GetExchangeRateAsync(fromCurrency, targetCurrency, startDate, endDate, ct);
-            var rateMap = new Dictionary<DateTime, decimal>(rates.Count);
-            foreach (var (rateDate, value) in rates)
-            {
-                if (value is not null)
-                    rateMap[rateDate.Date] = value.Value;
-            }
-
-            FillRateGaps(rateMap, startDate, endDate);
-
-            // A currency with no rate anywhere in the range gets one whole-range fallback
-            // conversion (which may cross through USD), never one lookup per day.
-            if (rateMap.Count == 0)
-            {
-                var (unitResult, _) = await ConvertAsync(1m, name, targetCurrency, endDate, ct);
-                if (unitResult is InvestmentPriceResult.Success(var unitRate))
-                {
-                    for (var date = startDate; date <= endDate; date = date.AddDays(1))
-                        rateMap[date] = unitRate;
-                }
-            }
-
-            ratesByCurrency[name] = rateMap;
+            var rates = await currencyExchangeService.GetExchangeRateAsync(fromCurrency, targetCurrency, fxStart, endDate, ct);
+            ratesByCurrency[name] = CurrencyRateSeries.FillGaps(rates, fxStart, endDate);
+            // Bound the closing fallback even when the displayed history spans years.
+            var latest = rates.Where(r => r.Date.Date >= closingFxStart && r.Date.Date <= endDate && r.Value > 0m)
+                .OrderByDescending(r => r.Date).FirstOrDefault();
+            if (latest.Value is decimal rate) closingRates[name] = rate;
         }
 
         var series = new Dictionary<DateTime, decimal>((endDate - startDate).Days + 1);
@@ -401,10 +425,12 @@ public class InvestmentPriceProvider(
                 series[date] = converted;
         }
 
-        // The closing value must use the same quote, cache scope and exact FX resolution as
-        // point valuation. A range may have carried FX after its provider budget was exhausted.
-        series[endDate] = await ResolvePriceAsync(assetListingId, targetCurrency, end, ct, allowUsdFallback: true, closing)
-            is InvestmentPriceResult.Success(var price) ? price : 0m;
+        // Prefer exact FX and the point path's market-day quote. A missing quote stays missing.
+        if (await ResolvePriceAsync(assetListingId, targetCurrency, end, ct, allowUsdFallback: false, closing, closingRates)
+            is InvestmentPriceResult.Success(var price))
+            series[endDate] = price;
+        else
+            series.Remove(endDate);
 
         return series;
     }
@@ -436,28 +462,6 @@ public class InvestmentPriceProvider(
 
         existing = await priceQuoteRepository.GetRange(assetListingId, DayStart(startDate), DayEnd(endDate), ct);
         return existing.Count > 0;
-    }
-
-    // FX gaps (weekends, holidays, dates past the exchange service's per-call resolution cap)
-    // reuse the nearest known rate in the range: forward-fill first, then backfill the leading
-    // edge from the earliest known rate.
-    private static void FillRateGaps(Dictionary<DateTime, decimal> rateMap, DateTime startDate, DateTime endDate)
-    {
-        if (rateMap.Count == 0) return;
-
-        var todayUtc = DateTime.UtcNow.Date;
-        decimal? carried = null;
-        for (var date = startDate; date <= endDate; date = date.AddDays(1))
-        {
-            if (rateMap.TryGetValue(date, out var known))
-                carried = known;
-            else if (date.Date != todayUtc && carried is decimal rate)
-                rateMap[date] = rate;
-        }
-
-        var earliest = rateMap[rateMap.Keys.Min()];
-        for (var date = startDate; date <= endDate && !rateMap.ContainsKey(date); date = date.AddDays(1))
-            rateMap[date] = earliest;
     }
 
     // Direct is false when the returned value is the USD fallback (i.e. not denominated in

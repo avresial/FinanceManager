@@ -19,8 +19,8 @@ namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Car
 public class FinancialLabelsListCardTests
 {
     private static readonly DateTime _start = new(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime _end = _start.AddDays(30).AddHours(12);
-    private static readonly string _key = $"financial-labels:1:{DefaultCurrency.PLN.Id}";
+    private static readonly DateTime _end = _start.AddDays(29).AddHours(12);
+    private static readonly string _key = $"financial-labels:v2:1:{DefaultCurrency.PLN.Id}";
     private readonly Mock<ISnapshotService> _snapshots = new();
 
     [Fact]
@@ -163,8 +163,8 @@ public class FinancialLabelsListCardTests
         using var context = Context(handler);
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count));
-        var nextStart = _start.AddDays(5);
-        cut.Render(p => p.Add(x => x.StartDateTime, nextStart).Add(x => x.EndDateTime, _end));
+        var nextStart = _start.AddMonths(1);
+        cut.Render(p => p.Add(x => x.EndDateTime, nextStart.AddDays(3)));
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Count));
         handler.Complete(1, Items(20));
         cut.WaitForAssertion(() => Assert.Equal(20, View(cut).Data.Single().Value));
@@ -181,8 +181,8 @@ public class FinancialLabelsListCardTests
         var handler = new LabelsHandler();
         using var context = Context(handler);
         var cut = context.Render<FinancialLabelsListCard>(p => p
-            .Add(x => x.StartDateTime, _start).Add(x => x.EndDateTime, _end)
-            .Add(x => x.Model, new NameValueListCardModel(Items(7))));
+            .Add(x => x.EndDateTime, _end)
+            .Add(x => x.Model, new LabelSpendingModel(Items(7), [])));
         cut.WaitForAssertion(() => Assert.Equal(7, View(cut).Data.Single().Value));
         await Drain(cut);
         Assert.Equal(0, handler.Count);
@@ -196,8 +196,8 @@ public class FinancialLabelsListCardTests
         using var context = Context(handler);
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count));
-        cut.Render(p => p.Add(x => x.StartDateTime, _start).Add(x => x.EndDateTime, _end)
-            .Add(x => x.Model, new NameValueListCardModel(Items(7))));
+        cut.Render(p => p.Add(x => x.EndDateTime, _end)
+            .Add(x => x.Model, new LabelSpendingModel(Items(7), [])));
         cut.WaitForAssertion(() => Assert.Equal(7, View(cut).Data.Single().Value));
         handler.Complete(0, Items(99));
         await Drain(cut);
@@ -213,7 +213,7 @@ public class FinancialLabelsListCardTests
         using var context = Context(handler);
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count));
-        handler.Complete(0, [new("Food", 20), new("Zero", 0), new("Rent", -5)]);
+        handler.Complete(0, [new("Food", 20), new("Zero", 0), new("Rent", 5)]);
         cut.WaitForAssertion(() => Assert.Equal(["Food", "Rent"], View(cut).Data.Select(x => x.Name)));
         await Drain(cut);
         _snapshots.Verify(x => x.SetAsync(_key, It.Is<FinancialLabelsSnapshot>(s =>
@@ -226,8 +226,8 @@ public class FinancialLabelsListCardTests
         var handler = new LabelsHandler();
         using var context = Context(handler);
         var cut = context.Render<FinancialLabelsListCard>(p => p
-            .Add(x => x.StartDateTime, _start).Add(x => x.EndDateTime, _end)
-            .Add(x => x.Model, new NameValueListCardModel([new("Food", 7), new("Zero", 0)])));
+            .Add(x => x.EndDateTime, _end)
+            .Add(x => x.Model, new LabelSpendingModel([new("Food", 7), new("Zero", 0)], [])));
         cut.WaitForAssertion(() => Assert.Equal("Food", View(cut).Data.Single().Name));
         await Drain(cut);
     }
@@ -288,9 +288,9 @@ public class FinancialLabelsListCardTests
     }
 
     private static IRenderedComponent<FinancialLabelsListCard> Render(BunitContext context) =>
-        context.Render<FinancialLabelsListCard>(p => p.Add(x => x.StartDateTime, _start).Add(x => x.EndDateTime, _end));
+        context.Render<FinancialLabelsListCard>(p => p.Add(x => x.EndDateTime, _end));
 
-    private static (List<NameValueResult> Data, bool IsLoading, bool HasError, string Currency) View(IRenderedComponent<FinancialLabelsListCard> cut)
+    private static (List<LabelSpending> Data, bool IsLoading, bool HasError, string Currency) View(IRenderedComponent<FinancialLabelsListCard> cut)
     {
         var stub = cut.FindComponent<Bunit.TestDoubles.Stub<FinancialLabelsListCardView>>();
         return (stub.Instance.Parameters.Get(x => x.Data), stub.Instance.Parameters.Get(x => x.IsLoading),
@@ -298,14 +298,14 @@ public class FinancialLabelsListCardTests
     }
 
     private static Task Drain(IRenderedComponent<FinancialLabelsListCard> cut) => cut.InvokeAsync(async () => await Task.Delay(50));
-    private static List<NameValueResult> Items(decimal value) => [new("Food", value)];
+    private static List<LabelSpending> Items(decimal value) => [new("Food", value)];
 
     private sealed class LabelsHandler : HttpMessageHandler
     {
         private readonly List<TaskCompletionSource<HttpResponseMessage>> _responses = [];
         public int Count => _responses.Count;
 
-        public void Complete(int index, List<NameValueResult>? items) =>
+        public void Complete(int index, List<LabelSpending>? items) =>
             _responses[index].SetResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(items),

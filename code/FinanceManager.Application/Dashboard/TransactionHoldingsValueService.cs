@@ -1,5 +1,4 @@
 using FinanceManager.Application.MoneyFlow.Assets;
-using FinanceManager.Application.MoneyFlow.Balances;
 using FinanceManager.Application.Transactions.Bonds.Valuation;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Assets.Repositories;
@@ -23,7 +22,6 @@ namespace FinanceManager.Application.Dashboard;
 public sealed class TransactionHoldingsValueService(
     IAssetAppreciationService appreciation,
     IEnumerable<IAssetsServiceTyped> assets,
-    IEnumerable<IBalanceServiceTyped> balances,
     IBondTransactionReader bondReader,
     BondDashboardContext bondContext,
     IInvestmentTransactionRepository trades,
@@ -61,18 +59,29 @@ public sealed class TransactionHoldingsValueService(
     private async Task<TransactionHoldingsValueDto> GetBondsAsync(List<AssetAppreciationGroupDto> groups, Func<string?, bool> isVisible, int userId,
         DateTime start, DateTime end, DateTime chartEnd, CancellationToken ct)
     {
-        // Both bond services are registered only as members of the typed collections that the aggregate services sum.
         var valueService = assets.OfType<AssetsServiceBond>().Single();
-        var capitalService = balances.OfType<BondBalanceService>().Single();
         var held = (await GetBondsByCurrencyAsync(userId, start, end, ct)).Where(bonds => isVisible(bonds.Key)).ToList();
 
         List<HoldingsValueSeriesDto> series = [];
         foreach (var bonds in held.Where(bonds => CanChart(groups, bonds.Key)))
         {
-            var ids = bonds.ToHashSet();
-            var value = await valueService.GetDailyValue(userId, start, end, ids);
-            var invested = await capitalService.GetDailyCapital(userId, await GetCurrencyAsync(bonds.Key, ct), start, end, ids);
-            AddSeries(series, bonds.Key, HoldingsValueTimeline.Build(ToSeries(value), invested, null, chartEnd));
+            // The native daily series has every day, including gaps and days after a full sale.
+            var daily = await valueService.GetDailyValue(userId, start, end, bonds.ToHashSet());
+            List<HoldingsValuePointDto> points = [];
+            foreach (var (day, capital) in daily)
+            {
+                var gap = day.MissingBonds.Count > 0 && day.Value == 0m && capital == 0m;
+                if (points.Count == 0 && !gap && day.Value == 0m && capital == 0m) continue;
+                points.Add(new(day.DateTime, gap ? null : day.Value, gap ? null : capital, null));
+            }
+            if (points.Count == 0) continue;
+            if (points[^1].Date < chartEnd.Date) points.Add(points[^1] with { Date = chartEnd.Date });
+
+            var missingNames = daily.SelectMany(day => day.Value.MissingBonds).Distinct().Order(StringComparer.Ordinal).ToList();
+            series.Add(new(bonds.Key, points)
+            {
+                MissingBondNames = missingNames.Count > 0 ? string.Join(", ", missingNames) : null,
+            });
         }
         return new(WithClosedCurrencies(groups, held.Select(bonds => bonds.Key)), series, null);
     }
@@ -165,9 +174,7 @@ public sealed class TransactionHoldingsValueService(
     private static string? ListingCurrencyCode(string? code) =>
         code?.Trim() is string trimmed && DefaultCurrency.MinorQuoteUnits.TryGetValue(trimmed, out var major) ? major : CurrencyCode(code);
 
-    private static Dictionary<DateTime, decimal> ToSeries(List<TimeSeriesModel> series) =>
-        series.GroupBy(point => point.DateTime).ToDictionary(group => group.Key, group => group.Last().Value);
-
     private static AssetAppreciationGroupDto ToDto(AssetAppreciationGroup group) => new(group.Currency, group.CapitalValue, group.CurrentValue,
-        group.ValuedPositions, group.UnavailablePositions, group.UnpricedPositions);
+        group.ValuedPositions, group.UnavailablePositions, group.UnpricedPositions)
+    { MissingBondNames = group.MissingBondNames };
 }

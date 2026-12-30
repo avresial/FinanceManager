@@ -1,4 +1,5 @@
-﻿using FinanceManager.Application.Shared;
+﻿using FinanceManager.Application.Dashboard;
+using FinanceManager.Application.Shared;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
@@ -10,15 +11,21 @@ namespace FinanceManager.Application.MoneyFlow.Assets;
 
 public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) : IAssetsService
 {
-    public async Task<AssetsDistributionResult> GetEndAssetsDistribution(
-        int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken = default)
+    public Task<AssetsDistributionResult> GetEndAssetsDistribution(
+        int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken = default) =>
+        GetEndAssetsDistribution(userId, currency, asOfDate, cancellationToken, null);
+
+    internal async Task<AssetsDistributionResult> GetEndAssetsDistribution(
+        int userId, Currency currency, DateTime asOfDate, CancellationToken cancellationToken, DashboardCashReads? cashReads)
     {
         List<NameValueResult> perType = [];
         List<NameValueResult> perPosition = [];
         foreach (var service in typedAssetServices)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var distribution = await service.GetEndAssetsDistribution(userId, currency, asOfDate, cancellationToken);
+            var distribution = await (service is AssetsServiceCurrency cash
+                ? cash.GetEndAssetsDistribution(userId, currency, asOfDate, cancellationToken, cashReads)
+                : service.GetEndAssetsDistribution(userId, currency, asOfDate, cancellationToken));
             perType.AddRange(distribution.PerType);
             perPosition.AddRange(distribution.PerPosition);
         }
@@ -69,6 +76,8 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
                     totals[date] = total = new TimeSeriesModel(date, 0m);
                 total.Value += point.Value;
                 total.IsPriced &= point.IsPriced;
+                if (point.MissingBonds.Count > 0)
+                    total.MissingBonds = [.. total.MissingBonds.Concat(point.MissingBonds).Distinct()];
             }
         }
         if (totals.Count == 0) return [];
@@ -81,7 +90,7 @@ public class AssetsService(IEnumerable<IAssetsServiceTyped> typedAssetServices) 
             closingBalances.Add((date, last));
         }
         return TimeBucketService.Get(closingBalances).OrderByDescending(b => b.Date)
-            .Select(b => new TimeSeriesModel(b.Date, b.Objects[^1].Value) { IsPriced = b.Objects[^1].IsPriced }).ToList();
+            .Select(b => new TimeSeriesModel(b.Date, b.Objects[^1].Value) { IsPriced = b.Objects[^1].IsPriced, MissingBonds = b.Objects[^1].MissingBonds }).ToList();
     }
 
     public async Task<List<UnrealizedGainLossResult>> GetUnrealizedGainLossPerGroup(int userId, Currency currency, DateTime asOfDate)

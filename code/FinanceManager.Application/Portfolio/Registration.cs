@@ -14,6 +14,7 @@ internal static class Registration
     public static IServiceCollection AddPortfolioApplication(this IServiceCollection services)
     {
         services.AddScoped<IInvestmentValuationService, InvestmentValuationService>()
+                .AddScoped<HoldingPricesService>()
                 .AddScoped<IInvestmentCapitalSeriesService, InvestmentCapitalSeriesService>()
                 .AddScoped<IInvestmentBenchmarkService, InvestmentBenchmarkService>()
                 .AddScoped<IMoneyWeightedReturnService, PortfolioMoneyWeightedReturnService>()

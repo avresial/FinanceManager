@@ -22,7 +22,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
 {
     private const int _userId = 7;
     private const int _salaryMonths = 3;
-    private const string _key = "investment-paycheck-source:7:0:3";
+    private const string _key = "investment-paycheck-source:v2:7:0:3";
 
     [Fact]
     public async Task SnapshotHit_PaintsImmediatelyAndAlwaysFetches_EqualRenderedFactsDoNotWrite()
@@ -50,7 +50,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
         await WaitFor(handler.Completed.Task);
         await WaitFor(context.Services.GetRequiredService<TrackingSnapshotRefreshCoordinator>().WaitCompleted(1));
         var view = cut.FindComponent<InvestmentPaycheckEstimatorView>().Instance;
-        view.OnPresetSelected(0.05m);
+        await cut.InvokeAsync(() => cut.Find("input[value='5']").Change("5"));
         Assert.Equal(500m, view.MonthlyPaycheck);
 
         snapshots.Verify(service => service.GetAsync<InvestmentPaycheckSourceSnapshot>(_key), Times.Once);
@@ -119,8 +119,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("0.00", cut.Markup);
-            Assert.Contains("No salary history yet", cut.Markup);
+            Assert.Contains("Nothing invested yet", cut.Markup);
             Assert.DoesNotContain("5,000 PLN salary", cut.Markup);
         });
         await WaitFor(handler.Completed.Task);
@@ -175,6 +174,23 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
     }
 
     [Fact]
+    public async Task RetryAfterFailedInitialLoad_FetchesAndDisplaysPayout()
+    {
+        var handler = new SequencedEstimateHandler();
+        await using var context = CreateContext(new Mock<ISnapshotService>(), handler);
+        var cut = context.Render<InvestmentPaycheckEstimatorCard>();
+        await WaitFor(handler.WaitStarted(1));
+        Assert.Contains("Loading investment paycheck", cut.Markup);
+        handler.Fail(1);
+        cut.WaitForAssertion(() => Assert.Contains("Try again", cut.Markup));
+        handler.Complete(2, Estimate(120_000m, 3, 5_000m));
+        // The failed load can still be rendering, so find and click in one dispatch.
+        await cut.InvokeAsync(() => cut.Find("[role=alert] button").Click());
+        cut.WaitForAssertion(() => Assert.Contains("400.00", cut.Markup));
+        handler.VerifyStartedCount(2);
+    }
+
+    [Fact]
     public async Task LoggedOutCard_DoesNotReadStorageOrFetchAndShowsUnavailable()
     {
         var snapshots = new Mock<ISnapshotService>();
@@ -217,7 +233,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
     [Fact]
     public async Task UserAndCurrencyChangeWhileSnapshotReadIsPending_OnlyNewScopeCanPaintOrWrite()
     {
-        const string newKey = "investment-paycheck-source:8:1:3";
+        const string newKey = "investment-paycheck-source:v2:8:1:3";
         var oldRead = new TaskCompletionSource<InvestmentPaycheckSourceSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var newRead = new TaskCompletionSource<InvestmentPaycheckSourceSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var oldReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -279,7 +295,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
     [Fact]
     public async Task CurrencyChange_ClearsPaintedOldCurrencyBeforeReadingNewSnapshot()
     {
-        const string usdKey = "investment-paycheck-source:7:1:3";
+        const string usdKey = "investment-paycheck-source:v2:7:1:3";
         var usdRead = new TaskCompletionSource<InvestmentPaycheckSourceSnapshot?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var usdReadStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var snapshots = new Mock<ISnapshotService>();
@@ -458,7 +474,7 @@ public sealed class InvestmentPaycheckEstimatorCardSnapshotTests
         await WaitFor(newerRun);
         await WaitFor(context.Services.GetRequiredService<TrackingSnapshotRefreshCoordinator>().WaitCompleted(1));
         Assert.Contains("600.00", cut.Markup);
-        snapshots.Verify(service => service.SetAsync("investment-paycheck-source:7:0:6", It.IsAny<InvestmentPaycheckSourceSnapshot>()), Times.Once);
+        snapshots.Verify(service => service.SetAsync("investment-paycheck-source:v2:7:0:6", It.IsAny<InvestmentPaycheckSourceSnapshot>()), Times.Once);
         snapshots.Verify(service => service.SetAsync(_key, It.IsAny<InvestmentPaycheckSourceSnapshot>()), Times.Never);
     }
 

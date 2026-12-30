@@ -68,7 +68,7 @@ public class FinancialAlertEvaluator(IEnumerable<IAlertConditionEvaluator> condi
             return FromCondition(alert, condition, evaluationTime, AlertTriggerStatus.Triggered,
                 isTriggered: true, triggeredAt: evaluationTime, isSuppressed: false, DeDuplicationReason.None);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new AlertEvaluationOutcome(
                 alert.Id,

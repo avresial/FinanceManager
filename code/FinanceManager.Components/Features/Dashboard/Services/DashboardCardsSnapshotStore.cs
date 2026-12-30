@@ -2,14 +2,13 @@ using FinanceManager.Components.Features.Dashboard.Models;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
-using FinanceManager.Domain.Insights.Entities;
 using FinanceManager.Domain.Labels.Entities;
 
 namespace FinanceManager.Components.Features.Dashboard.Services;
 
 /// <summary>
 /// Runs the stale-while-revalidate workflow for the dashboard cards that own their own request —
-/// Financial insights, Subscriptions and Transaction log: paints the stored render model,
+/// Subscriptions and Transaction log: paints the stored render model,
 /// always re-fetches, and re-persists only when the rendered content changed. Owns the snapshot key
 /// shapes so each card scopes them identically. Each card keeps its own existing API call.
 /// </summary>
@@ -21,59 +20,12 @@ namespace FinanceManager.Components.Features.Dashboard.Services;
 /// </remarks>
 public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coordinator)
 {
-    /// <summary>Stale-while-revalidate for the Financial insights carousel, scoped to user + requested count.</summary>
-    /// <param name="userId">Owner of the data; scopes the snapshot key.</param>
-    /// <param name="count">How many insights the carousel asked for; scopes the snapshot key.</param>
-    /// <param name="gate">Race protection shared with the card's other reloads.</param>
-    /// <param name="claimedVersion">
-    /// The version the caller already claimed from <paramref name="gate"/> before this call. Forwarded to the
-    /// coordinator so it reuses that version instead of claiming a newer one — otherwise the caller's own
-    /// post-run <c>IsCurrent</c> guard (which uses the pre-claimed version) would never match. Pass <c>null</c>
-    /// only when the caller has not pre-claimed.
-    /// </param>
-    /// <param name="fetchAsync">Loads the insights fresh from the API. Returns an empty list when there is nothing to render.</param>
-    /// <param name="onSnapshotPainted">Renders the stored insights before the fresh request completes.</param>
-    /// <param name="onSnapshotMissing">Runs instead of <paramref name="onSnapshotPainted"/> when no usable snapshot exists.</param>
-    /// <param name="onRefreshed">Renders the fresh insights; only invoked when they differ from what was painted.</param>
-    public Task<SnapshotRefreshResult<List<FinancialInsight>>> RefreshInsightsAsync(
-        int userId,
-        int count,
-        RefreshVersionGate gate,
-        int? claimedVersion,
-        Func<Task<List<FinancialInsight>?>> fetchAsync,
-        Func<List<FinancialInsight>, Task>? onSnapshotPainted = null,
-        Func<Task>? onSnapshotMissing = null,
-        Func<List<FinancialInsight>, Task>? onRefreshed = null) =>
-        coordinator.RunAsync(new SnapshotRefreshRequest<FinancialInsightsSnapshot, List<FinancialInsight>>
-        {
-            Key = BuildInsightsKey(userId, count),
-            Gate = gate,
-            ClaimedVersion = claimedVersion,
-
-            // A snapshot stored for a different user or count is unusable; rejecting it falls back to a plain load.
-            ToModel = snapshot => snapshot.UserId == userId
-                && snapshot.Count == count
-                ? snapshot.Insights
-                : null,
-            FetchAsync = fetchAsync,
-            ToSnapshot = model => new FinancialInsightsSnapshot
-            {
-                UserId = userId,
-                Count = count,
-                Insights = model
-            },
-            OnSnapshotPainted = onSnapshotPainted,
-            OnSnapshotMissing = onSnapshotMissing,
-            OnRefreshed = onRefreshed
-        });
-
     /// <summary>Stale-while-revalidate for the Subscriptions card, scoped to user + preferred currency.</summary>
     /// <param name="userId">Owner of the data; scopes the snapshot key.</param>
     /// <param name="currency">Preferred currency short name; scopes the snapshot key.</param>
     /// <param name="gate">Race protection shared with the card's other reloads.</param>
     /// <param name="claimedVersion">
-    /// The version the caller already claimed from <paramref name="gate"/> before this call. See
-    /// <see cref="RefreshInsightsAsync"/> for why it has to be forwarded.
+    /// The version the caller already claimed from <paramref name="gate"/> before this call, so the coordinator reuses it.
     /// </param>
     /// <param name="fetchAsync">Loads the active subscriptions fresh from the API. Returns an empty list when there is nothing to render.</param>
     /// <param name="onSnapshotPainted">Renders the stored list before the fresh request completes.</param>
@@ -114,8 +66,7 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
     /// <param name="count">How many rows the card asked for; scopes the snapshot key.</param>
     /// <param name="gate">Race protection shared with the card's other reloads.</param>
     /// <param name="claimedVersion">
-    /// The version the caller already claimed from <paramref name="gate"/> before this call. See
-    /// <see cref="RefreshInsightsAsync"/> for why it has to be forwarded.
+    /// The version the caller already claimed from <paramref name="gate"/> before this call, so the coordinator reuses it.
     /// </param>
     /// <param name="fetchAsync">Loads the latest transactions fresh from the API. Returns an empty page when there is nothing to render.</param>
     /// <param name="onSnapshotPainted">Renders the stored rows before the fresh request completes.</param>
@@ -150,11 +101,6 @@ public sealed class DashboardCardsSnapshotStore(ISnapshotRefreshCoordinator coor
             OnSnapshotMissing = onSnapshotMissing,
             OnRefreshed = onRefreshed
         });
-
-    // Per-user keys with no date component, so a single snapshot per card is overwritten on each save.
-    // The count is part of the key because it changes what the card renders; v2 retires snapshots keyed per account.
-    private static string BuildInsightsKey(int userId, int count) =>
-        $"financial-insights:v2:{userId}:{count}";
 
     // v4 retires subscriptions saved before amounts were converted and carried their own currency.
     private static string BuildRecurringTransactionsKey(int userId, string currency) =>

@@ -3,7 +3,6 @@ using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
-using FinanceManager.Domain.Insights.Entities;
 using FinanceManager.Domain.Labels.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -17,53 +16,6 @@ public class DashboardCardsSnapshotStoreTests
 
     private DashboardCardsSnapshotStore CreateStore() =>
         new(new SnapshotRefreshCoordinator(_snapshots.Object, NullLogger<SnapshotRefreshCoordinator>.Instance));
-
-    [Fact]
-    public async Task Insights_PaintsBeforeFetch_AlwaysFetches_AndSkipsUnchangedWrite()
-    {
-        const string key = "financial-insights:v2:1:3";
-        _snapshots.Setup(x => x.GetAsync<FinancialInsightsSnapshot>(key))
-            .ReturnsAsync(new FinancialInsightsSnapshot { UserId = 1, Count = 3, Insights = [Insight(1)] });
-        var painted = false;
-        var fetchedAfterPaint = false;
-
-        var result = await CreateStore().RefreshInsightsAsync(
-            1,
-            3,
-            new RefreshVersionGate(),
-            null,
-            () =>
-            {
-                fetchedAfterPaint = painted;
-                return Task.FromResult<List<FinancialInsight>?>([Insight(1)]);
-            },
-            insights =>
-            {
-                painted = insights.Count == 1;
-                return Task.CompletedTask;
-            });
-
-        Assert.True(fetchedAfterPaint);
-        Assert.Equal(SnapshotRefreshOutcome.Unchanged, result.Outcome);
-        _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FinancialInsightsSnapshot>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Insights_Changed_WritesCountScopedSnapshot()
-    {
-        const string key = "financial-insights:v2:1:5";
-
-        var result = await CreateStore().RefreshInsightsAsync(
-            1,
-            5,
-            new RefreshVersionGate(),
-            null,
-            () => Task.FromResult<List<FinancialInsight>?>([Insight(2)]));
-
-        Assert.Equal(SnapshotRefreshOutcome.Refreshed, result.Outcome);
-        _snapshots.Verify(x => x.SetAsync(key, It.Is<FinancialInsightsSnapshot>(
-            s => s.UserId == 1 && s.Count == 5 && s.Insights.Single().Id == 2)), Times.Once);
-    }
 
     [Fact]
     public async Task RecurringTransactions_RejectsAnotherUsersSnapshot()
@@ -119,60 +71,6 @@ public class DashboardCardsSnapshotStoreTests
         Assert.True(result.SnapshotPainted);
         Assert.False(result.IsBlockingFailure);
         Assert.Equal("Stored", result.Model!.Single().Name);
-    }
-
-    [Fact]
-    public async Task Insights_FailedRefresh_KeepsStoredSnapshotAndDoesNotOverwriteIt()
-    {
-        const string key = "financial-insights:v2:1:3";
-        _snapshots.Setup(x => x.GetAsync<FinancialInsightsSnapshot>(key))
-            .ReturnsAsync(new FinancialInsightsSnapshot { UserId = 1, Count = 3, Insights = [Insight(1)] });
-
-        var result = await CreateStore().RefreshInsightsAsync(
-            1,
-            3,
-            new RefreshVersionGate(),
-            null,
-            () => throw new HttpRequestException());
-
-        Assert.Equal(SnapshotRefreshOutcome.Failed, result.Outcome);
-        Assert.False(result.IsBlockingFailure);
-        Assert.Equal(1, result.Model!.Single().Id);
-        _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FinancialInsightsSnapshot>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Insights_GenuinelyEmptyResponse_ClearsCardAndOverwritesSnapshot()
-    {
-        const string key = "financial-insights:v2:1:3";
-        _snapshots.Setup(x => x.GetAsync<FinancialInsightsSnapshot>(key))
-            .ReturnsAsync(new FinancialInsightsSnapshot { UserId = 1, Count = 3, Insights = [Insight(1)] });
-
-        var result = await CreateStore().RefreshInsightsAsync(
-            1,
-            3,
-            new RefreshVersionGate(),
-            null,
-            () => Task.FromResult<List<FinancialInsight>?>([]));
-
-        Assert.Equal(SnapshotRefreshOutcome.Refreshed, result.Outcome);
-        Assert.Empty(result.Model!);
-        _snapshots.Verify(x => x.SetAsync(key, It.Is<FinancialInsightsSnapshot>(s => s.Insights.Count == 0)), Times.Once);
-    }
-
-    [Fact]
-    public async Task Insights_NoSnapshotFailure_IsBlocking()
-    {
-        var result = await CreateStore().RefreshInsightsAsync(
-            1,
-            3,
-            new RefreshVersionGate(),
-            null,
-            () => throw new HttpRequestException());
-
-        Assert.Equal(SnapshotRefreshOutcome.Failed, result.Outcome);
-        Assert.True(result.IsBlockingFailure);
-        _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FinancialInsightsSnapshot>()), Times.Never);
     }
 
     [Fact]
@@ -251,16 +149,6 @@ public class DashboardCardsSnapshotStoreTests
         Assert.Equal(SnapshotRefreshOutcome.Superseded, result.Outcome);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<TransactionLogSnapshot>()), Times.Never);
     }
-
-    private static FinancialInsight Insight(int id) => new()
-    {
-        Id = id,
-        UserId = 1,
-        Title = $"Insight {id}",
-        Message = "Message",
-        Tags = "tag",
-        CreatedAt = new DateTime(2026, 1, 1)
-    };
 
     private static TransactionLogItemsPageDto Page(long id) =>
         new([new CurrencyTransactionLogItemDto(id, new DateTime(2026, 1, 1), -10m, "Entry", 1, "PLN", null, [])], null);

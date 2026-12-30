@@ -1,3 +1,4 @@
+using FinanceManager.Api.Features.Transactions.Shared.Validation;
 using FinanceManager.Api.Shared.Helpers;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Application.Transactions.Investments;
@@ -106,7 +107,7 @@ public class OwnerInvestmentTradesController(
         try
         {
             var created = await transactionService.AddOwnerAsync(request, ownerId, cancellationToken);
-            await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+            await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
             return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
         }
         catch (InvestmentTransactionCommandException ex)
@@ -145,7 +146,7 @@ public class OwnerInvestmentTradesController(
         if (!await transactionRepository.Update(trade, cancellationToken)) return NotFound();
 
         await InvalidateCache(ownerId, cancellationToken);
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 
@@ -161,7 +162,7 @@ public class OwnerInvestmentTradesController(
         if (!await transactionRepository.Delete(id, cancellationToken)) return NotFound();
 
         await InvalidateCache(ownerId, cancellationToken);
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 
@@ -178,11 +179,6 @@ public class OwnerInvestmentTradesController(
         }
     }
 
-    private async Task<bool> AreLabelsValid(IReadOnlyCollection<int>? ids, CancellationToken cancellationToken)
-    {
-        if (ids is null || ids.Count == 0) return true;
-        var available = new HashSet<int>();
-        await foreach (var label in labelsRepository.GetLabels(cancellationToken)) available.Add(label.Id);
-        return ids.All(available.Contains);
-    }
+    private async Task<bool> AreLabelsValid(IReadOnlyCollection<int>? ids, CancellationToken cancellationToken) =>
+        await OwnerEntryRequestValidation.ResolveLabels(labelsRepository, ids, cancellationToken) is not null;
 }

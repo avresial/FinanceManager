@@ -39,6 +39,7 @@ public partial class AlertsPage : ComponentBase, IAsyncDisposable
     private const string _headingSpot = "heading";
     private const string _newSpot = "alert-new";
 
+    private readonly SideCardPosition _sideCard = new();
     private ElementReference _root;
     private DotNetObjectReference<AlertsPage>? _self;
     private IJSObjectReference? _script;

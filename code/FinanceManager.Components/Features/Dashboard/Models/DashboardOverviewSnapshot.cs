@@ -23,7 +23,8 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
     public List<string> ClosingBalanceSkippedCurrencies { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerPosition { get; set; } = [];
-    public List<NameValueResult> LabelsValue { get; set; } = [];
+    public List<string> LabelsSkippedCurrencies { get; set; } = [];
+    public List<LabelSpending> LabelsValue { get; set; } = [];
     public List<NameValueResult> AssetsPerType { get; set; } = [];
     public List<NameValueResult> AssetsPerPosition { get; set; } = [];
     public List<NameValueResult> ExpenseDistribution { get; set; } = [];
@@ -44,6 +45,7 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         LiabilitiesPerType = dto.LiabilitiesPerType,
         LiabilitiesPerPosition = dto.LiabilitiesPerPosition,
         LabelsValue = dto.LabelsValue,
+        LabelsSkippedCurrencies = dto.LabelsSkippedCurrencies,
         AssetsPerType = dto.AssetsPerType,
         AssetsPerPosition = dto.AssetsPerPosition,
         ExpenseDistribution = dto.ExpenseDistribution,
@@ -64,6 +66,7 @@ public sealed class DashboardOverviewSnapshot : SnapshotBase
         LiabilitiesPerType = LiabilitiesPerType,
         LiabilitiesPerPosition = LiabilitiesPerPosition,
         LabelsValue = LabelsValue,
+        LabelsSkippedCurrencies = LabelsSkippedCurrencies,
         AssetsPerType = AssetsPerType,
         AssetsPerPosition = AssetsPerPosition,
         ExpenseDistribution = ExpenseDistribution,

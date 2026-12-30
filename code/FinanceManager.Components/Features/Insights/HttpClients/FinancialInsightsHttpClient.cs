@@ -16,7 +16,7 @@ public class FinancialInsightsHttpClient(HttpClient httpClient)
         var endpoint = $"{httpClient.BaseAddress}api/FinancialInsights/get-latest?count={count}";
 
         var result = await httpClient.GetFromJsonAsync<List<FinancialInsight>>(endpoint, cancellationToken);
-        return result ?? [];
+        return result ?? throw new InvalidDataException("Insights response was empty.");
     }
 
     public async Task<List<FinancialInsight>> GenerateAsync(int count = 3, CancellationToken cancellationToken = default)

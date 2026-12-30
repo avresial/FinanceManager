@@ -11,6 +11,8 @@ public class BondDetailsConfiguration : IEntityTypeConfiguration<BondDetails>
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).ValueGeneratedOnAdd();
 
+        builder.Property(e => e.Revision).HasDefaultValue(0L);
+
         builder.Property(e => e.Name)
             .IsRequired()
             .HasMaxLength(200);

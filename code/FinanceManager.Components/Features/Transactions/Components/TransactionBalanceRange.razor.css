@@ -34,7 +34,6 @@
 }
 
 .fm-balance-ranges ::deep [aria-pressed="true"] {
-    background: var(--fm-tx-accent-tint);
     color: var(--fm-tx-accent-text);
 }
 

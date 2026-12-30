@@ -35,6 +35,22 @@ public class AlphaVantageClientTests
     }
 
     [Fact]
+    public async Task SearchTicker_WhenProviderRateLimitsRequest_ReturnsUnavailable()
+    {
+        var client = CreateClient(new MockHttpMessageHandler(response: """{"Information":"Request limit reached"}"""));
+
+        Assert.Null(await client.SearchTicker("ABC", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SearchTicker_WhenProviderReportsNoMatch_ReturnsEmpty()
+    {
+        var client = CreateClient(new MockHttpMessageHandler(response: """{"bestMatches":[]}"""));
+
+        Assert.Empty((await client.SearchTicker("ABC", TestContext.Current.CancellationToken))!);
+    }
+
+    [Fact]
     public async Task GetDailySeries_UsesFreeDailyEndpoint()
     {
         var handler = new MockHttpMessageHandler(response: """

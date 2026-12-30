@@ -5,7 +5,10 @@ using FinanceManager.Domain.Transactions.Shared.Dtos;
 using FinanceManager.Infrastructure.Features.Transactions.Shared;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
+using System.Transactions;
 
 namespace FinanceManager.Infrastructure.Features.Transactions.Investments.Repositories;
 
@@ -273,13 +276,75 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
         return true;
     }
 
-    public async Task<bool> SetMissingUnitPrice(InvestmentTransaction readTrade, decimal unitPrice, CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<long> SetMissingUnitPrices(long userId,
+        IReadOnlyList<(InvestmentTransaction Trade, decimal Price)> updates,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(unitPrice);
+        if (updates.Count == 0) yield break;
+        foreach (var update in updates)
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(update.Price);
+
+        // A failed statement aborts a PostgreSQL transaction. Never probe a batch in a caller's transaction.
+        var canBatch = context.Database.IsNpgsql() && context.Database.CurrentTransaction is null && Transaction.Current is null;
+        if (canBatch)
+        {
+            List<long>? saved = null;
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                saved = await context.Database.SqlQuery<long>($"""
+                    UPDATE "InvestmentTransactions" AS t
+                    SET "UnitPrice" = u.price, "UpdatedAt" = {DateTimeOffset.UtcNow}
+                    FROM unnest({updates.Select(x => x.Trade.EntryId).ToArray()},
+                                {updates.Select(x => x.Trade.AssetListingId).ToArray()},
+                                {updates.Select(x => x.Trade.Currency).ToArray()},
+                                {updates.Select(x => x.Trade.PostingDate).ToArray()},
+                                {updates.Select(x => x.Price).ToArray()}) AS u(id, listing, currency, posted, price)
+                    WHERE t."Id" = u.id AND t."UserId" = {userId} AND t."UnitPrice" <= 0 AND round(u.price, 8) > 0
+                      AND t."AssetListingId" = u.listing AND t."Currency" = u.currency AND t."PostingDate" = u.posted
+                    RETURNING t."Id" AS "Value"
+                    """).ToListAsync(CancellationToken.None); // Cancelling here could save prices without reporting them.
+            }
+            catch (PostgresException ex) when (IsInvalidPrice(ex) || ex.SqlState == PostgresErrorCodes.DeadlockDetected)
+            {
+                // A price that does not fit, or another page saving the same trades in a different order, rejected the entire
+                // statement. Single updates below isolate the row and hold no locks between them.
+            }
+
+            if (saved is not null)
+            {
+                foreach (var id in saved) yield return id;
+                yield break;
+            }
+        }
+
+        foreach (var (trade, price) in updates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // UnitPrice is numeric(18,8). Avoid aborting an existing transaction on overflow.
+            if (decimal.Round(price, 8, MidpointRounding.AwayFromZero) is 0m or >= 10_000_000_000m) continue;
+            try
+            {
+                if (!await SetMissingUnitPrice(userId, trade, price, cancellationToken)) continue;
+            }
+            catch (PostgresException ex) when (canBatch && IsInvalidPrice(ex))
+            {
+                continue;
+            }
+
+            yield return trade.EntryId;
+        }
+    }
+
+    private static bool IsInvalidPrice(PostgresException exception) =>
+        exception.SqlState is PostgresErrorCodes.NumericValueOutOfRange or PostgresErrorCodes.CheckViolation;
+
+    private async Task<bool> SetMissingUnitPrice(long userId, InvestmentTransaction readTrade, decimal unitPrice, CancellationToken cancellationToken)
+    {
         var updatedAt = DateTimeOffset.UtcNow;
         // TradeDate is derived from the mapped PostingDate, so an unchanged PostingDate means the quoted date still holds.
         var (id, listingId, currency, postingDate) = (readTrade.EntryId, readTrade.AssetListingId, readTrade.Currency, readTrade.PostingDate);
-        var unchanged = context.InvestmentTransactions.Where(x => x.EntryId == id && x.UnitPrice <= 0m
+        var unchanged = context.InvestmentTransactions.Where(x => x.EntryId == id && x.UserId == userId && x.UnitPrice <= 0m
             && x.AssetListingId == listingId && x.Currency == currency && x.PostingDate == postingDate);
         if (context.Database.IsRelational())
             return await unchanged.ExecuteUpdateAsync(s => s

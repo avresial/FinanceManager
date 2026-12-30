@@ -92,6 +92,32 @@ public class OwnerDividendsControllerTests(OptionsProvider optionsProvider) : Co
     }
 
     [Fact]
+    public async Task FirstPage_ReportsOwnerYearTotalAcrossPagesAfterWrites()
+    {
+        Seed();
+        var ct = TestContext.Current.CancellationToken;
+        var first = new DateOnly(DateTime.UtcNow.Year, 1, 1);
+        Db.Users.Add(new() { Id = 1, Login = "owner", Password = "x", CreationDate = DateTime.UtcNow, PreferredCurrencyId = 1 });
+        Db.DividendPayments.AddRange(
+            new DividendPayment { UserId = 1, AssetListingId = 8, PaymentDate = first.AddDays(-1), Amount = 50, Currency = "USD" },
+            new DividendPayment { UserId = 1, AssetListingId = 8, PaymentDate = first, Amount = 2, Currency = "USD" },
+            new DividendPayment { UserId = 2, AssetListingId = 8, PaymentDate = first, Amount = 100, Currency = "USD" });
+        await Db.SaveChangesAsync(ct);
+        Authorize("owner", 1, UserRole.User);
+        var request = Request(10);
+        request.PaymentDate = first;
+        var id = await (await Client.PostAsJsonAsync(_route, request, ct)).Content.ReadFromJsonAsync<long>(ct);
+        async Task<DividendYearTotal?> Total() => (await Client.GetFromJsonAsync<DividendPaymentPage>(_route + "?pageSize=1", ct))!.YearTotal;
+
+        Assert.Equal(new DividendYearTotal(first.Year, 12, "USD", 0), await Total());
+        request.Amount = 20;
+        (await Client.PutAsJsonAsync($"{_route}/{id}", request, ct)).EnsureSuccessStatusCode();
+        Assert.Equal(22, (await Total())!.Amount);
+        (await Client.DeleteAsync($"{_route}/{id}", ct)).EnsureSuccessStatusCode();
+        Assert.Equal(2, (await Total())!.Amount);
+    }
+
+    [Fact]
     public async Task AssetsNavigation_IncludesOwnersWithOnlyDividends()
     {
         Seed();

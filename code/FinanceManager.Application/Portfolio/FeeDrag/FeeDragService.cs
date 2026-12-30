@@ -73,12 +73,7 @@ internal sealed class FeeDragService(
             cancellationToken.ThrowIfCancellationRequested();
 
             var price = prices?.GetValueOrDefault(position.Listing.Id) ?? 0m;
-            if (price <= 0m)
-                continue;
-
-            var value = position.Quantity * price;
-            if (value <= 0m)
-                continue;
+            var value = price > 0m ? position.Quantity * price : 0m;
 
             var expenseRatio = position.Listing.Asset.TotalExpenseRatio is decimal ratio && ratio >= 0m
                 ? ratio
@@ -92,7 +87,7 @@ internal sealed class FeeDragService(
                 ListingId = position.Listing.Id,
                 Ticker = position.Listing.Ticker ?? string.Empty,
                 Name = position.Listing.Asset.Name ?? string.Empty,
-                Value = value,
+                Value = value > 0m ? value : null,
                 ExpenseRatio = expenseRatio,
                 AnnualFeeCost = annualFeeCost,
             });

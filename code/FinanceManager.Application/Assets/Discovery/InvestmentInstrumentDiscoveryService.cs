@@ -3,7 +3,9 @@ using FinanceManager.Application.Assets.Resolution;
 using FinanceManager.Application.Shared.ExternalServices;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Dtos;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 
@@ -19,11 +21,17 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
     IAlphaVantageClient alphaVantageClient,
     IExternalServiceConfigService configService,
     IMemoryCache cache,
+    HybridCache searchCache,
+    IServiceScopeFactory scopes,
     ILogger<InvestmentInstrumentDiscoveryService> logger) : IInvestmentInstrumentDiscoveryService
 {
     private static readonly TimeSpan _cacheTtl = TimeSpan.FromMinutes(15);
+    // HybridCache coordinates the active lookup. The existing cache stores complete answers only.
+    private static readonly HybridCacheEntryOptions _shareLookup = new()
+    {
+        Flags = HybridCacheEntryFlags.DisableLocalCache | HybridCacheEntryFlags.DisableDistributedCache
+    };
 
-    // Pence-style minor currency units that normalise to a major unit via a 0.01 price multiplier.
     // ISIN: 2-letter country code + 9 alphanumerics + 1 check digit.
     [GeneratedRegex("^[A-Za-z]{2}[A-Za-z0-9]{9}[0-9]$")]
     private static partial Regex IsinRegex();
@@ -33,20 +41,39 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
         if (string.IsNullOrWhiteSpace(query))
             return [];
 
-        var normalized = query.Trim();
-        var cacheKey = $"INSTRUMENT_DISCOVERY_{await OpenFigiStateAsync(ct)}_{normalized.ToUpperInvariant()}";
+        var trimmed = query.Trim();
+        var normalized = trimmed.ToUpperInvariant();
+        var cacheKey = $"INSTRUMENT_DISCOVERY_{await OpenFigiStateAsync(ct)}_{normalized}";
+        ct.ThrowIfCancellationRequested();
 
         if (cache.TryGetValue(cacheKey, out IReadOnlyList<InstrumentDiscoveryResultDto>? cached) && cached is not null)
             return cached;
 
-        // Provider failures are degraded to empty lists inside SafeOpenFigi/SafeAlphaVantage, so any
-        // exception escaping here is a genuine bug (merge/normalize/cache) and should surface rather
-        // than masquerade as "no matches"; cancellation propagates naturally.
-        var results = IsinRegex().IsMatch(normalized)
-            ? await SearchByIsinAsync(normalized.ToUpperInvariant(), ct)
-            : await SearchByTickerOrNameAsync(normalized.ToUpperInvariant(), ct);
+        return await searchCache.GetOrCreateAsync(
+            cacheKey, (Scopes: scopes, Key: cacheKey, Query: normalized, IsIsin: IsinRegex().IsMatch(trimmed)),
+            static async (request, token) =>
+            {
+                // Provider clients need their own scope because the lookup can outlive its first caller.
+                await using var scope = request.Scopes.CreateAsyncScope();
+                var discovery = scope.ServiceProvider.GetRequiredService<InvestmentInstrumentDiscoveryService>();
+                return await discovery.SearchProvidersAsync(request.Key, request.Query, request.IsIsin, token);
+            }, options: _shareLookup, cancellationToken: ct);
+    }
 
-        cache.Set(cacheKey, results, _cacheTtl);
+    private async Task<IReadOnlyList<InstrumentDiscoveryResultDto>> SearchProvidersAsync(
+        string cacheKey, string normalized, bool isIsin, CancellationToken ct)
+    {
+        // Another lookup can finish between the initial cache check and the shared fill.
+        if (cache.TryGetValue(cacheKey, out IReadOnlyList<InstrumentDiscoveryResultDto>? cached) && cached is not null)
+            return cached;
+
+        var (results, complete) = isIsin
+            ? await SearchByIsinAsync(normalized, ct)
+            : await SearchByTickerOrNameAsync(normalized, ct);
+
+        ct.ThrowIfCancellationRequested();
+        if (complete)
+            cache.Set(cacheKey, results, _cacheTtl);
         return results;
     }
 
@@ -60,11 +87,10 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
     // returned unchanged. Alpha Vantage's symbol search is fuzzy, so a match that correlates to no
     // OpenFIGI listing is discarded rather than stamped with the queried ISIN: it may be a different
     // security, and persisting it under this ISIN would corrupt the asset's identity.
-    private async Task<IReadOnlyList<InstrumentDiscoveryResultDto>> SearchByIsinAsync(string isin, CancellationToken ct)
+    private async Task<(IReadOnlyList<InstrumentDiscoveryResultDto> Results, bool Complete)> SearchByIsinAsync(string isin, CancellationToken ct)
     {
-        var listings = await SafeOpenFigi(() => openFigiClient.MapByIsinAsync(isin, ct), nameof(SearchByIsinAsync));
-        var (results, _) = await BuildListingsAsync(listings, isin, ct);
-        return results;
+        var listings = await TryOpenFigi(() => openFigiClient.MapByIsinAsync(isin, ct), nameof(SearchByIsinAsync), ct);
+        return listings is null ? ([], false) : await BuildListingsAsync(listings, isin, ct);
     }
 
     // Admin draft and "Find listings" requests repeat this lookup for the same share class, and each
@@ -84,8 +110,8 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
             return cached;
 
         var listings = trimmedShareClassFigi is not null
-            ? await TryOpenFigi(() => openFigiClient.MapByShareClassFigiAsync(trimmedShareClassFigi, ct), nameof(DiscoverListingsAsync))
-            : await TryOpenFigi(() => openFigiClient.MapByIsinAsync(normalizedIsin!, ct), nameof(DiscoverListingsAsync));
+            ? await TryOpenFigi(() => openFigiClient.MapByShareClassFigiAsync(trimmedShareClassFigi, ct), nameof(DiscoverListingsAsync), ct)
+            : await TryOpenFigi(() => openFigiClient.MapByIsinAsync(normalizedIsin!, ct), nameof(DiscoverListingsAsync), ct);
         if (listings is null)
             return [];
 
@@ -131,7 +157,7 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
         var avMatchesByTicker = new Dictionary<string, IReadOnlyList<TickerSearchMatch>>(StringComparer.OrdinalIgnoreCase);
         foreach (var ticker in tickersToSearch)
         {
-            var avMatches = await TryAlphaVantage(() => alphaVantageClient.SearchTicker(ticker, ct));
+            var avMatches = await TryAlphaVantage(ticker, ct);
             complete &= avMatches is not null;
             avMatchesByTicker[ticker] = avMatches ?? [];
         }
@@ -154,48 +180,47 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
     }
 
     // Ticker/name path: fan out to OpenFIGI ticker mapping and Alpha Vantage symbol search, then merge.
-    private async Task<IReadOnlyList<InstrumentDiscoveryResultDto>> SearchByTickerOrNameAsync(string input, CancellationToken ct)
+    private async Task<(IReadOnlyList<InstrumentDiscoveryResultDto> Results, bool Complete)> SearchByTickerOrNameAsync(
+        string input, CancellationToken ct)
     {
         var brokerSymbol = BrokerSymbol.Parse(input);
         var baseTicker = brokerSymbol.BaseTicker;
         if (string.IsNullOrWhiteSpace(baseTicker))
-            return [];
+            return ([], true);
 
         var isTickerQuery = !baseTicker.Any(char.IsWhiteSpace);
         var hintMapping = brokerSymbol.TryLookupExchange();
 
-        var avTask = SafeAlphaVantage(() => alphaVantageClient.SearchTicker(baseTicker, ct));
+        var avTask = TryAlphaVantage(baseTicker, ct);
         var ofTask = isTickerQuery
             ? MapByTickerWithHintFallbackAsync(baseTicker, hintMapping, ct)
-            : Task.FromResult<IReadOnlyList<OpenFigiListing>>([]);
+            : Task.FromResult<(IReadOnlyList<OpenFigiListing> Listings, bool Complete)>(([], true));
         await Task.WhenAll(avTask, ofTask);
 
-        return InstrumentDiscoveryMerger.Merge(baseTicker, avTask.Result, ofTask.Result);
+        var avMatches = avTask.Result;
+        var (ofListings, ofComplete) = ofTask.Result;
+        return (InstrumentDiscoveryMerger.Merge(baseTicker, avMatches ?? [], ofListings), avMatches is not null && ofComplete);
     }
 
     // The broker suffix narrows the OpenFIGI query, but OpenFIGI often lists an instrument only on
     // a country composite (VWCE.DE resolves to "GR", never "GY"). When the filtered query is empty,
     // retry unfiltered and keep only the venues that resolve back to the hinted mapping.
-    private async Task<IReadOnlyList<OpenFigiListing>> MapByTickerWithHintFallbackAsync(
+    private async Task<(IReadOnlyList<OpenFigiListing> Listings, bool Complete)> MapByTickerWithHintFallbackAsync(
         string baseTicker,
         BrokerSymbol.ExchangeMapping? hintMapping,
         CancellationToken ct)
     {
-        if (hintMapping is null)
-            return await SafeOpenFigi(() => openFigiClient.MapByTickerAsync(baseTicker, null, ct), nameof(SearchByTickerOrNameAsync));
+        var listings = await TryOpenFigi(
+            () => openFigiClient.MapByTickerAsync(baseTicker, hintMapping?.OpenFigiExchCode, ct),
+            nameof(SearchByTickerOrNameAsync), ct);
+        if (hintMapping is null || listings?.Count > 0)
+            return (listings ?? [], listings is not null);
 
-        var filtered = await SafeOpenFigi(
-            () => openFigiClient.MapByTickerAsync(baseTicker, hintMapping.OpenFigiExchCode, ct),
-            nameof(SearchByTickerOrNameAsync));
-        if (filtered.Count > 0)
-            return filtered;
-
-        var unfiltered = await SafeOpenFigi(
+        var unfiltered = await TryOpenFigi(
             () => openFigiClient.MapByTickerAsync(baseTicker, null, ct),
-            nameof(SearchByTickerOrNameAsync));
-        return unfiltered
-            .Where(listing => ResolvesToVenue(listing.ExchCode, hintMapping))
-            .ToList();
+            nameof(SearchByTickerOrNameAsync), ct);
+        var matching = unfiltered?.Where(listing => ResolvesToVenue(listing.ExchCode, hintMapping)).ToList();
+        return (matching ?? [], listings is not null && unfiltered is not null);
     }
 
     private static bool ResolvesToVenue(string? exchCode, BrokerSymbol.ExchangeMapping hintMapping) =>
@@ -203,48 +228,41 @@ public sealed partial class InvestmentInstrumentDiscoveryService(
         && string.Equals(resolved.Mic, hintMapping.Mic, StringComparison.OrdinalIgnoreCase)
         && string.Equals(resolved.ExchangeName, hintMapping.ExchangeName, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<IReadOnlyList<OpenFigiListing>> SafeOpenFigi(
-        Func<Task<IReadOnlyList<OpenFigiListing>>> call,
-        string context) =>
-        await TryOpenFigi(call, context) ?? [];
-
     // Returns null when the call fails, so callers can tell a failure from "no listings".
     private async Task<IReadOnlyList<OpenFigiListing>?> TryOpenFigi(
         Func<Task<IReadOnlyList<OpenFigiListing>>> call,
-        string context)
+        string context,
+        CancellationToken ct)
     {
         try
         {
             return await call();
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
             logger.LogDebug(ex, "OpenFIGI call cancelled during {Context}.", context);
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "OpenFIGI call failed during {Context}", context);
             return null;
         }
     }
 
-    private async Task<IReadOnlyList<TickerSearchMatch>> SafeAlphaVantage(Func<Task<IReadOnlyList<TickerSearchMatch>>> call) =>
-        await TryAlphaVantage(call) ?? [];
-
     // Returns null when the search fails, so callers can tell a failure from "no matches".
-    private async Task<IReadOnlyList<TickerSearchMatch>?> TryAlphaVantage(Func<Task<IReadOnlyList<TickerSearchMatch>>> call)
+    private async Task<IReadOnlyList<TickerSearchMatch>?> TryAlphaVantage(string ticker, CancellationToken ct)
     {
         try
         {
-            return await call();
+            return await alphaVantageClient.SearchTicker(ticker, ct);
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
             logger.LogDebug(ex, "Alpha Vantage symbol search cancelled.");
             throw;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Alpha Vantage symbol search failed");
             return null;

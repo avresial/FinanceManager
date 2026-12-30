@@ -6,7 +6,8 @@ namespace FinanceManager.Application.Assets.Pricing;
 
 public interface IAlphaVantageClient
 {
-    Task<IReadOnlyList<TickerSearchMatch>> SearchTicker(string keywords, CancellationToken ct = default);
+    /// <summary>Returns null when a symbol search could not be completed.</summary>
+    Task<IReadOnlyList<TickerSearchMatch>?> SearchTicker(string keywords, CancellationToken ct = default);
     Task<IReadOnlyList<StockPrice>> GetDailySeries(string ticker, DateTime start, DateTime end, Currency currency, CancellationToken ct = default);
     Task<IReadOnlyList<StockPrice>> GetDailySeries(string ticker, string isin, DateTime start, DateTime end, Currency currency, CancellationToken ct = default);
 }

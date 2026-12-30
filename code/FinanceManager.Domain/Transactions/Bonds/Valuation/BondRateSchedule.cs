@@ -23,6 +23,11 @@ public sealed class BondRateSchedule
         _rates = [.. _rates.OrderBy(rate => rate.LastDay)];
     }
 
+    public bool HasReadableRates => _rates.Count > 0;
+
+    /// <summary>Beyond the last readable date a malformed rate may apply. A normal maturity remains readable.</summary>
+    public bool CanPriceThrough(DateOnly day) => HasReadableRates && (!_hasUnreadableDate || day <= _rates[^1].LastDay);
+
     /// <summary>False when no rate can ever apply, because there is none or each has an unsupported date operator.</summary>
     public bool HasRates => _rates.Count > 0 || _hasUnreadableDate;
 

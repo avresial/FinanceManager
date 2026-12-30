@@ -3,7 +3,7 @@ using FinanceManager.Application.Alerts.Models;
 using FinanceManager.Application.Alerts.Services;
 using FinanceManager.Domain.Alerts.Commands;
 using FinanceManager.Domain.Alerts.Dtos;
-using FinanceManager.Domain.Alerts.Entities;
+using FinanceManager.Domain.Alerts.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -103,7 +103,21 @@ public sealed class FinancialAlertsController(IFinancialAlertService alertServic
             : NotFound();
     }
 
+    [HttpPost("limits/{currencyId:int}")]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IReadOnlyList<AlertLimit>))]
+    public async Task<IActionResult> Limits(int currencyId, [FromServices] AlertLimitService limits, CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.TryGetOwnerId(User, out var userId)) return Forbid();
+        var outcomes = await alertService.EvaluateAlertsAsync(userId, cancellationToken);
+        if (outcomes.Any(x => x.Status == AlertTriggerStatus.Error))
+            return Problem("Some limits could not be checked.");
+
+        return Ok(await limits.ConvertAsync(outcomes, currencyId, cancellationToken));
+    }
+
     [HttpPost("evaluate")]
+    [ProducesResponseType(StatusCodes.Status500InternalServerError)]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IReadOnlyList<AlertEvaluationOutcome>))]
     public async Task<IActionResult> Evaluate(CancellationToken cancellationToken = default)
     {

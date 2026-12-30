@@ -90,8 +90,10 @@ public class InvestmentPriceProviderTests
         Assert.Equal(100m, await CreateSut().GetPricePerUnitAsync(10, _usd, asOf, TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task GetStoredPricesPerUnit_MatchesTheSinglePriceForEveryDay()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetStoredPricesPerUnit_MatchesTheSinglePriceForEveryDay(bool nativeOnly)
     {
         _listingRepository.Setup(x => x.Get(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
         // Two providers price 7 June, a manual price beats a market one, listing 11 stopped long before the range.
@@ -107,9 +109,11 @@ public class InvestmentPriceProviderTests
             .. new[] { 3, 14 }.Select(day => (11L, new DateTime(2024, 6, day, 0, 0, 0, DateTimeKind.Utc))),
         ];
 
-        var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, TestContext.Current.CancellationToken);
+        var prices = nativeOnly
+            ? await CreateSut().GetStoredPricesInTargetCurrencyAsync(requests, _usd, TestContext.Current.CancellationToken)
+            : await CreateSut().GetStoredPricesPerUnitAsync(requests, _usd, TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, _priceQuoteRepository.BestFirstReads);
+        Assert.Equal(nativeOnly ? 0 : 1, _priceQuoteRepository.BestFirstReads); // Never the whole history between the days.
         Assert.Equal(requests.Length, prices.Count);
         // Two sources that are not enabled tie on 7 June: the one saved first counts.
         Assert.Equal(120m, prices[(10, requests[2].Item2)]);
@@ -117,7 +121,7 @@ public class InvestmentPriceProviderTests
         foreach (var (listingId, date) in requests)
         {
             _cache.Remove($"INVEST_PRICE_USD_{date:yyyyMMdd}_{listingId}_0");
-            Assert.Equal(await CreateSut().GetPricePerUnitAsync(listingId, _usd, date, TestContext.Current.CancellationToken), prices[(listingId, date)]);
+            Assert.Equal(await CreateSut().GetPriceInTargetCurrencyAsync(listingId, _usd, date, TestContext.Current.CancellationToken), prices[(listingId, date)]);
         }
 
         void Seed(long id, long listingId, DateTime day, decimal price, MarketDataProvider provider) => _priceQuoteRepository.Seed(new PriceQuote
@@ -221,12 +225,24 @@ public class InvestmentPriceProviderTests
     {
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing());
         var requests = SeedEuroQuotes();
+        // A newer foreign quote must win over an older native one, even when FX is unavailable.
+        _priceQuoteRepository.Seed(new PriceQuote
+        {
+            AssetListingId = 10,
+            Price = 90m,
+            Currency = "PLN",
+            PriceTime = new DateTimeOffset(requests[0].Item2.AddDays(-1)),
+            QuoteType = PriceQuoteType.EndOfDay
+        });
         _currencyExchangeService
             .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Currency _, Currency to, DateTime _, CancellationToken _) => to.ShortName == "USD"
                 ? new CurrencyExchangeRateResult.Success(1.5m)
                 : new CurrencyExchangeRateResult.NotFound());
         var pln = new Currency(0, "PLN", "zł");
+
+        Assert.Empty(await CreateSut().GetStoredPricesInTargetCurrencyAsync(requests, pln, TestContext.Current.CancellationToken));
+        _currencyExchangeService.VerifyNoOtherCalls();
 
         var prices = await CreateSut().GetStoredPricesPerUnitAsync(requests, pln, TestContext.Current.CancellationToken);
 
@@ -708,6 +724,34 @@ public class InvestmentPriceProviderTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SingleDaySeries_UsesOnlyAPublishedRateWithinTheLeadIn(bool published)
+    {
+        var today = DateTime.UtcNow.Date;
+        _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing("GBP"));
+        _priceQuoteRepository.Seed(new PriceQuote
+        {
+            AssetListingId = 10,
+            Price = 100m,
+            Currency = "GBP",
+            PriceTime = new DateTimeOffset(MarketCalendar.LastMarketDay(today)),
+            QuoteType = PriceQuoteType.EndOfDay
+        });
+        _currencyExchangeService.Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd,
+            It.IsAny<DateTime>(), today, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Currency _, Currency _, DateTime from, DateTime _, CancellationToken _) =>
+                published && from == today.AddDays(-7) ? [(today.AddDays(-1), 1.2m)] : []);
+        _currencyExchangeService.Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), _usd, today, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CurrencyExchangeRateResult.NotYetPublished(today, today.AddDays(1)));
+
+        var series = await CreateSut().GetPricePerUnitSeriesAsync(10, _usd, today, today, TestContext.Current.CancellationToken);
+
+        if (published) Assert.Equal(120m, Assert.Single(series).Value);
+        else Assert.Empty(series);
+    }
+
+    [Theory]
     [InlineData(7)]
     [InlineData(8)]
     [InlineData(9)]
@@ -735,12 +779,14 @@ public class InvestmentPriceProviderTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task GetPricePerUnitSeries_ClosingPriceUsesPointFxInsteadOfCarriedRangeRate(bool pending)
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(true, 7)]
+    [InlineData(true, 8)]
+    public async Task GetPricePerUnitSeries_ClosingPricePrefersExactFxAndCarriesOnlyWhilePending(bool pending, int age)
     {
-        var start = new DateTime(2024, 1, 1);
         var end = new DateTime(2024, 6, 7);
+        var start = end.AddDays(-age);
         _listingRepository.Setup(x => x.Get(10, It.IsAny<CancellationToken>())).ReturnsAsync(Listing("GBP"));
         foreach (var date in new[] { start, end })
             _priceQuoteRepository.Seed(new PriceQuote
@@ -752,7 +798,7 @@ public class InvestmentPriceProviderTests
                 QuoteType = PriceQuoteType.EndOfDay
             });
         _currencyExchangeService
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, start, end, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), _usd, It.IsAny<DateTime>(), end, It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 1.2m), (end, null)]);
         _currencyExchangeService
             .Setup(x => x.GetExchangeRateResultAsync(It.IsAny<Currency>(), _usd, end, It.IsAny<CancellationToken>()))
@@ -765,7 +811,8 @@ public class InvestmentPriceProviderTests
         var point = await sut.GetPricePerUnitAsync(10, _usd, end, TestContext.Current.CancellationToken);
 
         Assert.Equal(pending ? 0m : 150m, point);
-        Assert.Equal(point, series[end]);
+        if (pending && age > 7) Assert.False(series.ContainsKey(end));
+        else Assert.Equal(pending ? 120m : point, series[end]);
         Assert.Equal(120m, series[start]);
     }
 
