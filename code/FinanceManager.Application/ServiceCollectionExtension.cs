@@ -54,6 +54,7 @@ public static class ServiceCollectionExtension
             .AddSingleton<IAlertConditionEvaluator, SubscriptionPriceChangeConditionEvaluator>()
             .AddScoped<IFinancialAlertEvaluator, FinancialAlertEvaluator>()
             .AddScoped<IFinancialAlertService, FinancialAlertService>()
+            .AddScoped<AlertLimitService>()
             .AddInsightsApplication()
             .AddMoneyFlowApplication()
             .AddDashboardApplication()

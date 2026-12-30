@@ -1,0 +1,22 @@
+.controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--mud-palette-text-secondary);
+    font-size: .78rem;
+    min-height: 36px;
+}
+
+.copy {
+    flex: 1;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    font-size: .875rem;
+    line-height: 1.45;
+    scrollbar-gutter: stable;
+}
+
+.copy p {
+    margin-top: 4px;
+    white-space: pre-line;
+}

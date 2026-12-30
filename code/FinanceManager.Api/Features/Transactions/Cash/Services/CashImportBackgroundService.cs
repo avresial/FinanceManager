@@ -80,7 +80,7 @@ public sealed class CashImportBackgroundService(
                 var result = await importService.ImportOwnerEntries(
                     request.UserId, request.CurrencyId, domainEntries, stoppingToken, OnConflicts, OnProgress);
 
-                await financialAlertService.EvaluateAlertsAsync(request.UserId, CancellationToken.None);
+                await financialAlertService.CheckAfterWriteAsync(request.UserId, CancellationToken.None);
 
                 jobStore.TryMarkCompleted(request.JobId, result);
                 await PublishStatus(request.JobId, request.UserId, stoppingToken);

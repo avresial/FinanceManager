@@ -33,8 +33,7 @@ public partial class Dashboard : ComponentBase
         Card(DashboardCards.Assets, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
         Card(DashboardCards.Liabilities, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Donut),
         Card(DashboardCards.Expenses, _third, _half, DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
-        Card(DashboardCards.Insights, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
-        Card(DashboardCards.FinancialAlerts, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        Card(DashboardCards.WorthALook, _third, _half, DashboardCardWidths.ThirdHalfOrFull, DashboardCardPreview.Bars),
         Card(DashboardCards.RecurringTransactions, _third, _half, DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
         Card(DashboardCards.TransactionLog, _full, _full, DashboardCardWidths.ThirdToFull, DashboardCardPreview.List),
     ];

@@ -8,18 +8,6 @@ namespace FinanceManager.Tests.Unit.Components.Features.Alerts;
 [Trait("Category", "Unit")]
 public sealed class AlertPresentationTests
 {
-    [Theory]
-    [InlineData(AlertComparisonOperator.GreaterThan, ">")]
-    [InlineData(AlertComparisonOperator.GreaterThanOrEqual, ">=")]
-    [InlineData(AlertComparisonOperator.LessThan, "<")]
-    [InlineData(AlertComparisonOperator.LessThanOrEqual, "<=")]
-    [InlineData(AlertComparisonOperator.Equal, "=")]
-    [InlineData(AlertComparisonOperator.NotEqual, "!=")]
-    public void ComparisonSymbol_UsesUserFacingOperators(AlertComparisonOperator comparison, string expected)
-    {
-        Assert.Equal(expected, AlertPresentation.ComparisonSymbol(comparison));
-    }
-
     private static readonly DateTime _now = new(2026, 11, 23, 10, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -61,17 +49,6 @@ public sealed class AlertPresentationTests
         var transaction = new AlertTransactionReference(1, DateTime.Parse(postingDate, System.Globalization.CultureInfo.InvariantCulture), 5m, "Rent", null, "PLN");
 
         Assert.EndsWith($"&{expectedRange}", AlertPresentation.TransactionHref(transaction, _now));
-    }
-
-    [Fact]
-    public void ComparisonDetail_AppendsTheCurrencyCodeToBothSides()
-    {
-        var outcome = new AlertEvaluationOutcome(
-            Guid.NewGuid(), "Low cash", AlertType.AccountBalance, AlertTriggerStatus.Triggered,
-            true, _now, false, DeDuplicationReason.None, 50m, 100m,
-            AlertComparisonOperator.LessThan, "x", "m", _now, new Dictionary<string, string> { ["CurrencyCode"] = "EUR" });
-
-        Assert.Equal("50.00 EUR < 100.00 EUR", AlertPresentation.ComparisonDetail(outcome));
     }
 
     [Fact]

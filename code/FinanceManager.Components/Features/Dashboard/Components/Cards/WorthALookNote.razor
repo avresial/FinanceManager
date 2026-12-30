@@ -1,0 +1,39 @@
+@using FinanceManager.Domain.Insights.Entities
+@{
+    var note = Notes[_index];
+}
+<div class="controls">
+    <MudIcon Icon="@Icons.Material.Outlined.AutoAwesome" Size="Size.Small" />
+    <span>AI note · @DateFormatter.Format(note.CreatedAt)</span>
+    @if (Notes.Count > 1)
+    {
+        <MudSpacer />
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" Size="Size.Small" aria-label="Previous note" OnClick="() => Turn(-1)" />
+        <span class="fm-tabular">@(_index + 1) / @Notes.Count</span>
+        <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" aria-label="Next note" OnClick="() => Turn(1)" />
+    }
+</div>
+<div class="copy" @key="note.Id" tabindex="0" aria-live="polite">
+    <strong>@note.Title</strong>
+    <p>@note.Message</p>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FinancialInsight> Notes { get; set; } = [];
+    private int _index;
+    private int? _shown;
+
+    protected override void OnParametersSet()
+    {
+        _index = 0;
+        for (var i = 0; i < Notes.Count; i++)
+            if (Notes[i].Id == _shown) _index = i;
+        _shown = Notes[_index].Id;
+    }
+
+    private void Turn(int direction)
+    {
+        _index = (_index + direction + Notes.Count) % Notes.Count;
+        _shown = Notes[_index].Id;
+    }
+}

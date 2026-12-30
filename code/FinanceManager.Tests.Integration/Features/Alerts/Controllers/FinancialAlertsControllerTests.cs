@@ -27,6 +27,20 @@ public sealed class FinancialAlertsControllerTests(OptionsProvider optionsProvid
         services.AddSingleton(_serviceMock.Object);
     }
 
+    [Theory]
+    [InlineData("evaluate")]
+    [InlineData("limits/0")]
+    public async Task FailedCheck_IsNotAnEmptySuccess(string route)
+    {
+        Authorize("user", _testUserId, UserRole.User);
+        _serviceMock.Setup(x => x.EvaluateAlertsAsync(_testUserId, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Failed read"));
+
+        var response = await Client.PostAsync($"api/FinancialAlerts/{route}", null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+    }
+
     [Fact]
     public async Task Get_ForAuthenticatedUser_ReturnsOnlyTheirAlerts()
     {
@@ -302,6 +316,28 @@ public sealed class FinancialAlertsControllerTests(OptionsProvider optionsProvid
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         _serviceMock.Verify(x => x.GetAlertsAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(AlertTriggerStatus.Healthy, HttpStatusCode.OK)]
+    [InlineData(AlertTriggerStatus.Error, HttpStatusCode.InternalServerError)]
+    public async Task DashboardLimits_OnlyReturnsCheckedValues(AlertTriggerStatus status, HttpStatusCode expected)
+    {
+        Authorize("user", _testUserId, UserRole.User);
+        var outcome = new AlertEvaluationOutcome(Guid.NewGuid(), "Groceries", AlertType.CategorySpending, status,
+            false, null, false, DeDuplicationReason.None, 75m, 100m, AlertComparisonOperator.GreaterThan, "", "",
+            DateTime.UtcNow, new Dictionary<string, string> { ["CurrencyCode"] = "PLN" });
+        _serviceMock.Setup(x => x.EvaluateAlertsAsync(_testUserId, It.IsAny<CancellationToken>())).ReturnsAsync([outcome]);
+
+        var response = await Client.PostAsync("api/FinancialAlerts/limits/0", null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK)
+        {
+            var rows = await response.Content.ReadFromJsonAsync<List<AlertLimit>>(TestContext.Current.CancellationToken);
+            Assert.Equal(new AlertLimit(outcome.AlertId, "Groceries", false, AlertComparisonOperator.GreaterThan,
+                .75m, 75m, 100m), Assert.Single(rows!));
+        }
     }
 
     [Fact]

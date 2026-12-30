@@ -106,7 +106,7 @@ public class OwnerInvestmentTradesController(
         try
         {
             var created = await transactionService.AddOwnerAsync(request, ownerId, cancellationToken);
-            await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+            await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
             return CreatedAtAction(nameof(Get), new { id = created.Id }, created);
         }
         catch (InvestmentTransactionCommandException ex)
@@ -145,7 +145,7 @@ public class OwnerInvestmentTradesController(
         if (!await transactionRepository.Update(trade, cancellationToken)) return NotFound();
 
         await InvalidateCache(ownerId, cancellationToken);
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 
@@ -161,7 +161,7 @@ public class OwnerInvestmentTradesController(
         if (!await transactionRepository.Delete(id, cancellationToken)) return NotFound();
 
         await InvalidateCache(ownerId, cancellationToken);
-        await financialAlertService.EvaluateAlertsAsync(ownerId, cancellationToken);
+        await financialAlertService.CheckAfterWriteAsync(ownerId, cancellationToken);
         return NoContent();
     }
 

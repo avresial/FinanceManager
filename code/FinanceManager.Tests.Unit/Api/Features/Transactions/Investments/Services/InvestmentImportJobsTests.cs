@@ -67,6 +67,8 @@ public class InvestmentImportJobsTests
         var plan = new Mock<IUserPlanVerifier>();
         plan.Setup(x => x.CanAddMoreEntries(71, It.IsAny<int>())).ReturnsAsync(true);
         var alerts = new Mock<IFinancialAlertService>();
+        // A timeout in the check must not report the finished import as failed.
+        alerts.Setup(x => x.EvaluateAlertsAsync(71, It.IsAny<CancellationToken>())).ThrowsAsync(new TaskCanceledException("timeout"));
         await using var services = new ServiceCollection()
             .AddSingleton(alerts.Object)
             .AddSingleton(new InvestmentTradeImportService(Mock.Of<IInvestmentInstrumentSearchService>(), Mock.Of<IInstrumentImportService>(),
@@ -82,6 +84,7 @@ public class InvestmentImportJobsTests
         await jobs.StopAsync(ct);
 
         Assert.Equal(1, jobs.GetStatus(71, id)!.Failed);
+        Assert.DoesNotContain("The import could not finish. Try again.", jobs.GetStatus(71, id)!.Errors);
         alerts.Verify(x => x.EvaluateAlertsAsync(71, It.IsAny<CancellationToken>()), Times.Exactly(evaluations));
     }
 }
