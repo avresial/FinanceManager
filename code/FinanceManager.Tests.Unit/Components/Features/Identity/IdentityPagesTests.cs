@@ -142,7 +142,7 @@ public sealed class IdentityPagesTests : BunitContext
     public async Task Registration_AcceptsTheSamePasswordLengthsAsTheApi(int length, bool accepted)
     {
         var password = new string('p', length);
-        _users.Setup(service => service.AddUser(_email, password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
+        _users.Setup(service => service.AddUser(_email, password, PricingLevel.Free, "Example", "")).ReturnsAsync(AddUserResult.Failed());
         var fields = RegistrationFields(password);
         fields["password"] = password;
         SetUpForm(fields);
@@ -269,7 +269,7 @@ public sealed class IdentityPagesTests : BunitContext
     [InlineData(false)]
     public async Task Registration_SignsInOrConfirmsTheNewAccount(bool signedIn)
     {
-        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(true);
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(AddUserResult.Created());
         _login.Setup(service => service.Login(_email, _password))
             .ReturnsAsync(signedIn ? LoginResult.Success() : LoginResult.InvalidCredentials());
         SetUpForm(RegistrationFields(_password));
@@ -431,9 +431,9 @@ public sealed class IdentityPagesTests : BunitContext
     }
 
     [Fact]
-    public async Task RegistrationFailure_ReplacesBothPasswordFieldsAndKeepsTheGenericError()
+    public async Task RegistrationFailure_ReplacesBothPasswordFieldsAndSaysToTryAgain()
     {
-        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(false);
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", "")).ReturnsAsync(AddUserResult.Failed());
         SetUpForm(RegistrationFields(_password));
         var page = Render<RegisterComponent>();
         var originalField = PasswordField(page);
@@ -442,7 +442,42 @@ public sealed class IdentityPagesTests : BunitContext
 
         _users.Verify(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", ""), Times.Once);
         Assert.NotSame(originalField, PasswordField(page));
-        Assert.Equal("Incorrect username or password.", page.Find("#register-error").TextContent.Trim());
+        Assert.Equal("Your account could not be created. Please try again.", page.Find("#register-error").TextContent.Trim());
+    }
+
+    [Theory]
+    [InlineData(30, "Too many attempts. Please try again in 30 seconds.")]
+    [InlineData(0, "Too many attempts. Please wait a moment and try again.")]
+    public async Task RegistrationRateLimited_SaysWhenToTryAgain(int seconds, string message)
+    {
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", ""))
+            .ReturnsAsync(AddUserResult.RateLimited(TimeSpan.FromSeconds(seconds)));
+        SetUpForm(RegistrationFields(_password));
+        var page = Render<RegisterComponent>();
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(message, page.Find("#register-error").TextContent.Trim());
+    }
+
+    [Theory]
+    [InlineData("Email refused.", null)]
+    [InlineData(null, "Password refused.")]
+    public async Task RegistrationRefused_ShowsTheReasonAtTheFieldAndFocusesIt(string? emailError, string? passwordError)
+    {
+        _users.Setup(service => service.AddUser(_email, _password, PricingLevel.Free, "Example", ""))
+            .ReturnsAsync(AddUserResult.Refused(emailError, passwordError));
+        var form = SetUpForm(RegistrationFields(_password));
+        var page = Render<RegisterComponent>();
+        var (refused, other) = emailError is null ? ("register-password", "register-email") : ("register-email", "register-password");
+
+        await page.Find("form").SubmitAsync();
+
+        Assert.Equal(emailError ?? passwordError, page.Find($"#{refused}-note").TextContent.Trim());
+        Assert.Equal("true", page.Find($"#{refused}").GetAttribute("aria-invalid"));
+        Assert.False(page.Find($"#{other}").HasAttribute("aria-invalid"));
+        Assert.Empty(page.Find("#register-error").TextContent.Trim());
+        Assert.Single(form.Invocations["focusError"]);
     }
 
     [Fact]
