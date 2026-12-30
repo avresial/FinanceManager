@@ -62,15 +62,17 @@ public class DashboardQueryService(
 
         HashSet<string> skippedNetWorth = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> skippedClosingBalance = new(StringComparer.OrdinalIgnoreCase);
-        var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skippedNetWorth);
+        var netWorth = await netWorthService.GetNetWorthSeries(userId, currency, start, end, skippedNetWorth, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         HashSet<string> skippedCurrencies = new(StringComparer.OrdinalIgnoreCase);
-        var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies);
-        var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end, skippedClosingBalance);
+        var netCashFlow = await balanceService.GetNetCashFlow(userId, currency, start, end, skippedCurrencies, cancellationToken);
+        var closingBalance = await balanceService.GetClosingBalance(userId, currency, start, end, skippedClosingBalance, cancellationToken);
         var liabilitiesPerType = await liabilitiesService.GetEndLiabilitiesPerType(userId, start, end).ToListAsync(cancellationToken);
         var liabilitiesPerPosition = await liabilitiesService.GetEndLiabilitiesPerPosition(userId, start, end).ToListAsync(cancellationToken);
-        var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end);
+        var labelsValue = await labelsValueService.GetLabelsValue(userId, start, end, cancellationToken);
         var assets = await assetsService.GetEndAssetsDistribution(userId, currency, end, cancellationToken);
-        var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end);
+        var expenseDistribution = await expenseDistributionService.GetExpenseDistribution(userId, currency, start, end, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
         return new DashboardOverviewDto
         {

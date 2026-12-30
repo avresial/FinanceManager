@@ -45,7 +45,7 @@ public class DashboardReadCutoffTests
         var currencies = new Mock<ICurrencyRepository>();
         currencies.Setup(x => x.GetCurrency(currency.Id, It.IsAny<CancellationToken>())).ReturnsAsync(currency);
         var worth = new Mock<INetWorthService>();
-        worth.Setup(x => x.GetNetWorthSeries(1, currency, start, end, It.IsAny<ISet<string>>())).ReturnsAsync(() =>
+        worth.Setup(x => x.GetNetWorthSeries(1, currency, start, end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             new List<TimeSeriesModel> { new(start, DashboardReadCutoff.Clamp(end, now) == end ? 2 : 1) });
         var liabilities = new Mock<ILiabilitiesService>();
         liabilities.Setup(x => x.GetEndLiabilitiesPerPosition(1, start, end)).Returns(Array.Empty<NameValueResult>().ToAsyncEnumerable());
@@ -57,13 +57,15 @@ public class DashboardReadCutoffTests
             assets.Object, liabilities.Object, Mock.Of<IExpenseDistributionService>(), currencies.Object);
         var services = new ServiceCollection();
         services.AddHybridCache();
+        services.AddScoped<DashboardQueryService>(_ => inner);
         using var provider = services.BuildServiceProvider();
-        var service = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>());
+        var service = new CachingDashboardQueryService(inner, provider.GetRequiredService<HybridCache>(),
+            provider.GetRequiredService<IServiceScopeFactory>());
         for (var visit = 0; visit < 2; visit++)
         {
             var result = await service.GetOverview(1, currency.Id, start, end, TestContext.Current.CancellationToken);
             Assert.Equal(2m, Assert.Single(result!.NetWorthSeries).Value);
         }
-        worth.Verify(x => x.GetNetWorthSeries(1, currency, start, end, It.IsAny<ISet<string>>()), Times.Once);
+        worth.Verify(x => x.GetNetWorthSeries(1, currency, start, end, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 }

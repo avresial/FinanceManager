@@ -41,7 +41,7 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start.AddDays(-3), 100).Add(1, start.AddHours(8), 20).Add(1, start.AddDays(2).AddHours(8), -120);
         SetupDetails(CreateDetails(start, start.AddDays(3), DefaultCurrency.PLN));
 
-        var result = await _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3));
+        var result = await _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start.AddDays(3), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([12000m, 12000m, 0m, 0m], result.Select(x => x.Value));
     }
@@ -49,7 +49,7 @@ public class BondBalanceServiceTests
     [Fact]
     public async Task GetClosingBalance_Unfiltered_IsEmpty_WithoutBondEntries()
     {
-        Assert.Empty(await _service.GetClosingBalance(1, DefaultCurrency.PLN, new DateTime(2024, 1, 1), new DateTime(2024, 1, 3)));
+        Assert.Empty(await _service.GetClosingBalance(1, DefaultCurrency.PLN, new DateTime(2024, 1, 1), new DateTime(2024, 1, 3), cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start, 100).Add(1, start.AddDays(1), -50);
         SetupDetails(CreateDetails(start, start.AddDays(1), DefaultCurrency.PLN));
 
-        var result = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start.AddDays(1));
+        var result = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start.AddDays(1), cancellationToken: TestContext.Current.CancellationToken);
         var inflow = await _service.GetInflow(1, DefaultCurrency.PLN, start, start.AddDays(1));
         var outflow = await _service.GetOutflow(-1, DefaultCurrency.PLN, start, start.AddDays(1));
 
@@ -77,12 +77,12 @@ public class BondBalanceServiceTests
         var cash = new InMemoryOwnerLedger().Add(DefaultCurrency.USD.Id, start, -100);
         SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([(start, 4m)]);
         var balances = new BalanceService([CreateCashService(cash), _service]);
 
-        var bondLeg = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
-        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+        var bondLeg = await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken);
+        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(400m, Assert.Single(bondLeg).Value);
         Assert.Equal(0m, Assert.Single(result).Value);
@@ -97,7 +97,7 @@ public class BondBalanceServiceTests
         SetupDetails(CreateDetails(start, start, DefaultCurrency.PLN));
         var balances = new BalanceService([CreateCashService(cash), _service]);
 
-        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start);
+        var result = await balances.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(0m, Assert.Single(result).Value);
         _currencyExchangeServiceMock.VerifyNoOtherCalls();
@@ -110,10 +110,10 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start, 1);
         SetupDetails(CreateDetails(start, start, DefaultCurrency.USD));
         _currencyExchangeServiceMock
-            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>()))
+            .Setup(x => x.GetExchangeRateAsync(It.IsAny<Currency>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        Assert.Empty(await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start));
+        Assert.Empty(await _service.GetNetCashFlow(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public class BondBalanceServiceTests
         _ledger.Add(1, start, 1);
         SetupDetails();
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start));
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetClosingBalance(1, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Equal("Bond valuation requires details for bond id 1.", error.Message);
     }
 

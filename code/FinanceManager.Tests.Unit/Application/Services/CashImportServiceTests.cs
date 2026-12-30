@@ -362,11 +362,15 @@ public class CashImportServiceTests
     // The days as the owner reviewed them; SetupDayRows records the rows it sets up.
     private readonly Dictionary<DateOnly, string> _reviewed = [];
 
+    private readonly Dictionary<(int Partition, DateTime Day), CashEntry[]> _savedDays = [];
+
     private void SetupDayRows(DateTime day, params CashEntry[] rows)
     {
         _reviewed[DateOnly.FromDateTime(day)] = SavedEntriesFingerprint.Of(rows);
-        _mockAccountEntryRepository.Setup(x => x.GetByOwner(_owner, _currency, day, day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()))
-            .Returns(() => rows.ToAsyncEnumerable());
+        _savedDays[(_currency, day)] = rows;
+        _mockAccountEntryRepository.Setup(x => x.GetByOwnerDays(_owner, It.IsAny<IReadOnlyCollection<(int Partition, DateTime Day)>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, IReadOnlyCollection<(int Partition, DateTime Day)> keys, CancellationToken _) =>
+                [.. keys.SelectMany(key => _savedDays[key])]);
     }
 
     public static TheoryData<string, CashEntry[]> ChangedDays => new()
@@ -452,19 +456,16 @@ public class CashImportServiceTests
     [Fact]
     public async Task ReplaceOwnerDays_ReadsSavedRowsInsideTheAtomicOperation()
     {
+        (int, DateTime)[] selectedDays = [(_currency, _day)];
         CashEntry[] rows = [new CashEntry(1, _day.AddHours(8), 10m)];
-        _mockAccountEntryRepository.Setup(x => x.GetByOwner(_owner, _currency, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()))
+        _mockAccountEntryRepository.Setup(x => x.GetByOwnerDays(_owner, It.Is<IReadOnlyCollection<(int, DateTime)>>(keys => keys.SequenceEqual(selectedDays)), It.IsAny<CancellationToken>()))
             .Callback(() => Assert.True(_atomicOperation.IsExecuting))
-            .Returns(() => rows.ToAsyncEnumerable().Select(row =>
-            {
-                Assert.True(_atomicOperation.IsExecuting);
-                return row;
-            }));
+            .ReturnsAsync([.. rows]);
 
         var result = await OwnerService().ReplaceOwnerDays(_owner, _currency, [new(_day.AddHours(8), 10m)], _reviewed, TestContext.Current.CancellationToken);
 
         Assert.True(result.Saved);
-        _mockAccountEntryRepository.Verify(x => x.GetByOwner(_owner, _currency, _day, _day.AddDays(1).AddTicks(-1), It.IsAny<CancellationToken>()), Times.Once);
+        _mockAccountEntryRepository.Verify(x => x.GetByOwnerDays(_owner, It.Is<IReadOnlyCollection<(int, DateTime)>>(keys => keys.SequenceEqual(selectedDays)), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -559,8 +560,9 @@ public class CashImportServiceTests
     public async Task ImportOwnerEntries_AndReplaceOwnerDays_PairTheSameRow_WhenTheFileListsSubSecondTimesOutOfOrder()
     {
         // Both file rows share the saved row's second-precision key and neither detail matches, so they pair by position.
-        SetupOwnerRows(new CashEntry(1, _day.AddHours(8), -10m) { Description = "Saved", ContractorDetails = "Shop" });
-        _reviewed[DateOnly.FromDateTime(_day)] = SavedEntriesFingerprint.Of([new CashEntry(1, _day.AddHours(8), -10m) { Description = "Saved", ContractorDetails = "Shop" }]);
+        var saved = new CashEntry(1, _day.AddHours(8), -10m) { Description = "Saved", ContractorDetails = "Shop" };
+        SetupOwnerRows(saved);
+        SetupDayRows(_day, saved);
         CurrencyEntryImport[] file =
         [
             new(_day.AddHours(8).AddMilliseconds(900), -10m, "Shop", "Late"),

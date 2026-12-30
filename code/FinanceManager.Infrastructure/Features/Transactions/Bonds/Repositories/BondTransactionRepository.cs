@@ -20,7 +20,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                 x.Entry.ValueChange, x.Entry.Description, x.Entry.BondDetailsId, x.Currency, x.BondName, Array.Empty<FinancialLabel>())).ToListAsync(ct);
         if (!query.IncludeDetails || page.Count == 0) return page;
 
-        var labels = await LabelsByEntry(userId, [.. page.Select(x => x.EntryId)], ct);
+        var labels = await LabelsByEntry([.. page.Select(x => x.EntryId)], ct);
         return [.. page.Select(x => x with { Labels = labels.GetValueOrDefault(x.EntryId) ?? [] })];
     }
 
@@ -56,7 +56,7 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
         }
         if (movers.Count == 0) return movers;
 
-        var labels = await LabelsByEntry(userId, [.. movers.Select(x => x.EntryId)], ct);
+        var labels = await LabelsByEntry([.. movers.Select(x => x.EntryId)], ct);
         return [.. movers.Select(x => x with { Detail = labels.GetValueOrDefault(x.EntryId)?.FirstOrDefault()?.Name })];
     }
 
@@ -66,19 +66,24 @@ public class BondTransactionRepository(AppDbContext context) : IBondTransactionR
                 x.Entry.ValueChange * x.UnitValue!.Value, x.BondName, null))
             .ToListAsync(ct);
 
-    // The labels of the owner's given entries in a second, split query, so the history rows stay one flat read.
-    private async Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(int userId, long[] ids, CancellationToken ct) =>
-        await context.BondEntries.AsNoTracking().Where(e => e.UserId == userId && ids.Contains(e.EntryId))
-            .AsSplitQuery().Select(e => new
+    // The labels of the already owner-scoped bond entry ids in one flat streaming read.
+    private Task<Dictionary<long, List<FinancialLabel>>> LabelsByEntry(long[] ids, CancellationToken ct) =>
+        OwnerEntryLabels.ReadByEntry(
+            from label in context.FinancialLabels.AsNoTracking()
+            where EF.Property<long?>(label, "BondAccountEntryEntryId") != null
+                && ids.Contains(EF.Property<long?>(label, "BondAccountEntryEntryId")!.Value)
+            join classification in context.FinancialLabelClassifications.AsNoTracking() on label.Id equals classification.LabelId into classifications
+            from classification in classifications.DefaultIfEmpty()
+            select new OwnerEntryLabels.Row
             {
-                e.EntryId,
-                Labels = e.Labels.Select(l => new FinancialLabel
-                {
-                    Id = l.Id,
-                    Name = l.Name,
-                    Classifications = l.Classifications.ToList()
-                }).ToList()
-            }).ToDictionaryAsync(x => x.EntryId, x => x.Labels, ct);
+                EntryId = EF.Property<long>(label, "BondAccountEntryEntryId"),
+                LabelId = label.Id,
+                LabelName = label.Name,
+                ClassificationId = classification != null ? classification.Id : null,
+                ClassificationKind = classification != null ? classification.Kind : null,
+                ClassificationValue = classification != null ? classification.Value : null
+            },
+            ct);
 
     // The owner's entries matching the history filters (range, cursor, direction, labels, currency codes and search), with their bond's currency code and name.
     private IQueryable<HistoryRow> HistoryRows(int userId, OwnerHistoryQuery query)

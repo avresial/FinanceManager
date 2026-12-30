@@ -148,7 +148,7 @@ public class MoneyFlowControllerTests
         // Arrange
         DateTime startDate = new(2000, 1, 1);
         DateTime endDate = new(2000, 2, 1);
-        _mockBalanceService.Setup(repo => repo.GetClosingBalance(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>())).ReturnsAsync([new()]);
+        _mockBalanceService.Setup(repo => repo.GetClosingBalance(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync([new()]);
 
         // Act
         var result = await _controller.GetClosingBalance(_testUserId, DefaultCurrency.PLN.Id, startDate, endDate, null, TestContext.Current.CancellationToken);
@@ -164,8 +164,8 @@ public class MoneyFlowControllerTests
     {
         DateTime startDate = new(2000, 1, 1);
         DateTime endDate = new(2000, 2, 1);
-        _mockBalanceService.Setup(repo => repo.GetNetCashFlow(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>()))
-            .Callback<int, Currency, DateTime, DateTime, ISet<string>>((_, _, _, _, codes) => codes.UnionWith(["USD", "EUR", "usd", "X\r\n"]))
+        _mockBalanceService.Setup(repo => repo.GetNetCashFlow(_testUserId, DefaultCurrency.PLN, startDate, endDate, It.IsAny<ISet<string>>(), It.IsAny<CancellationToken>()))
+            .Callback<int, Currency, DateTime, DateTime, ISet<string>, CancellationToken>((_, _, _, _, codes, _) => codes.UnionWith(["USD", "EUR", "usd", "X\r\n"]))
             .ReturnsAsync([new()]);
 
         var result = await _controller.GetNetCashFlow(_testUserId, DefaultCurrency.PLN.Id, startDate, endDate, null, TestContext.Current.CancellationToken);

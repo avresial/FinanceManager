@@ -30,7 +30,7 @@ public class OwnerInvestmentTradesControllerTests(OptionsProvider optionsProvide
     private const long _sameTickerListing = 9;
     private const long _flatListing = 10;
     // The API host is reused across test instances, so it keeps the first instance's mocks: they must be static and reset per instance.
-    private static readonly Mock<IInvestmentPriceProvider> _priceProvider = new();
+    private static readonly Mock<IInvestmentPriceProvider> _priceProvider = new() { CallBase = true };
     private static readonly Mock<ICacheInvalidator> _cacheInvalidator = new();
     private TestDatabase? _database;
 

@@ -7,13 +7,16 @@ namespace FinanceManager.Application.MoneyFlow.Spending;
 
 public class ExpenseDistributionService(IEnumerable<IExpenseDistributionServiceTyped> typedServices) : IExpenseDistributionService
 {
-    public async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end)
+    public async Task<List<NameValueResult>> GetExpenseDistribution(int userId, Currency currency, DateTime start, DateTime end, CancellationToken cancellationToken = default)
     {
         Dictionary<string, decimal> aggregated = [];
 
+        cancellationToken.ThrowIfCancellationRequested();
         foreach (var service in typedServices)
         {
-            foreach (var result in await service.GetExpenseDistribution(userId, currency, start, end))
+            var results = await service.GetExpenseDistribution(userId, currency, start, end, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var result in results)
             {
                 aggregated[result.Name] = aggregated.GetValueOrDefault(result.Name) + result.Value;
             }

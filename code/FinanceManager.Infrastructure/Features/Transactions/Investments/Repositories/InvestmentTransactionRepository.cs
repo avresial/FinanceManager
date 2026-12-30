@@ -2,6 +2,7 @@ using FinanceManager.Domain.Transactions.Investments.Dtos;
 using FinanceManager.Domain.Transactions.Investments.Entities;
 using FinanceManager.Domain.Transactions.Investments.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
+using FinanceManager.Infrastructure.Features.Transactions.Shared;
 using FinanceManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using System.Linq.Expressions;
@@ -79,10 +80,43 @@ public class InvestmentTransactionRepository(AppDbContext context) : IInvestment
     public async Task<IReadOnlyList<InvestmentTransaction>> GetHistoryByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)
     {
         if (query.Take <= 0) return [];
-        var page = HistoryTrades(userId, query).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take);
-        return await page.AsSplitQuery().Include(x => x.Labels).ThenInclude(l => l.Classifications)
-            .Include(x => x.AssetListing).ThenInclude(l => l.Asset)
-            .Include(x => x.AssetListing).ThenInclude(l => l.MarketDataSymbols).ToListAsync(ct);
+        var trades = await HistoryTrades(userId, query).OrderByDescending(x => x.PostingDate).ThenByDescending(x => x.EntryId).Take(query.Take).ToListAsync(ct);
+        if (trades.Count == 0) return trades;
+
+        // Load distinct listings once so a batch of trades shares each listing graph instead of duplicating it per row.
+        var listingIds = trades.Select(x => x.AssetListingId).Distinct().ToArray();
+        var listings = await context.AssetListings.AsNoTracking()
+            .Where(l => listingIds.Contains(l.Id))
+            .Include(l => l.Asset)
+            .Include(l => l.MarketDataSymbols)
+            .ToDictionaryAsync(l => l.Id, ct);
+
+        var tradeIds = trades.Select(x => x.EntryId).ToArray();
+        var labels = await OwnerEntryLabels.ReadByEntry(
+            from link in context.Set<Dictionary<string, object>>("FinancialLabelInvestmentTransaction").AsNoTracking()
+            where tradeIds.Contains(EF.Property<long>(link, "InvestmentTransactionEntryId"))
+            join label in context.FinancialLabels.AsNoTracking() on EF.Property<int>(link, "LabelsId") equals label.Id
+            join classification in context.FinancialLabelClassifications.AsNoTracking() on label.Id equals classification.LabelId into classifications
+            from classification in classifications.DefaultIfEmpty()
+            select new OwnerEntryLabels.Row
+            {
+                EntryId = EF.Property<long>(link, "InvestmentTransactionEntryId"),
+                LabelId = label.Id,
+                LabelName = label.Name,
+                ClassificationId = classification != null ? classification.Id : null,
+                ClassificationKind = classification != null ? classification.Kind : null,
+                ClassificationValue = classification != null ? classification.Value : null
+            },
+            ct);
+
+        foreach (var trade in trades)
+        {
+            if (listings.TryGetValue(trade.AssetListingId, out var listing))
+                trade.AssetListing = listing;
+            trade.Labels = labels.GetValueOrDefault(trade.EntryId) ?? [];
+        }
+
+        return trades;
     }
 
     public async Task<IReadOnlyList<OwnerRangeTotal>> GetRangeTotalsByUser(long userId, OwnerHistoryQuery query, CancellationToken ct = default)

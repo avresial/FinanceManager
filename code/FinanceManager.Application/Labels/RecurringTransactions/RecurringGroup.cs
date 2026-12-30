@@ -17,9 +17,12 @@ internal sealed record RecurringGroup(
     IReadOnlyList<decimal> PreviousReferenceAmounts)
 {
     /// <summary>The entries as a repeating group; null when they have no cadence or are too few for it.</summary>
-    public static RecurringGroup? Create(IReadOnlyList<RecurringEntry> entries)
+    public static RecurringGroup? Create(IReadOnlyList<RecurringEntry> entries) =>
+        Create(entries, RecurringOccurrence.FromEntries(entries));
+
+    /// <summary>Creates a group from entries and their already grouped charges in ascending date order.</summary>
+    public static RecurringGroup? Create(IReadOnlyList<RecurringEntry> entries, IReadOnlyList<RecurringOccurrence> occurrences)
     {
-        var occurrences = RecurringOccurrence.FromEntries(entries);
         var dates = occurrences.Select(x => x.Date).ToList();
         if (RecurringCadenceRules.DetectFromDates(dates) is not RecurringCadence cadence) return null;
         if (occurrences.Count < RecurringCadenceRules.MinimumOccurrences(cadence)) return null;

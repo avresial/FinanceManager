@@ -10,6 +10,9 @@ public interface IPriceQuoteRepository
     /// <summary>The most recent quote on or before <paramref name="asOf"/> for a listing, using daily quote precedence, optionally restricted to a provider.</summary>
     Task<PriceQuote?> GetLatestOnOrBefore(long assetListingId, DateTimeOffset asOf, MarketDataProvider? provider = null, CancellationToken cancellationToken = default);
 
+    /// <summary>The same latest quote for each requested listing, omitting listings without a quote.</summary>
+    Task<IReadOnlyDictionary<long, PriceQuote>> GetLatestOnOrBefore(IReadOnlyCollection<long> listingIds, DateTimeOffset asOf, CancellationToken cancellationToken = default);
+
     /// <summary>All quotes for a listing whose <see cref="PriceQuote.PriceTime"/> falls within [start, end].</summary>
     Task<IReadOnlyList<PriceQuote>> GetRange(long assetListingId, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default);
 
@@ -18,6 +21,9 @@ public interface IPriceQuoteRepository
     /// on or before a time is the one <see cref="GetLatestOnOrBefore"/> returns for it.
     /// </summary>
     Task<IReadOnlyList<PriceQuote>> GetRangeBestFirst(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default);
+
+    /// <summary>The same batch range with the source navigation loaded for daily quote precedence.</summary>
+    Task<IReadOnlyList<PriceQuote>> GetRangeBestFirstWithSources(IReadOnlyCollection<long> listingIds, DateTimeOffset start, DateTimeOffset end, CancellationToken cancellationToken = default);
 
     /// <summary>First usable quote date per listing, to distinguish unquoted holdings from unavailable FX.</summary>
     Task<IReadOnlyDictionary<long, DateTimeOffset>> GetFirstQuoteTimes(IReadOnlyCollection<long> listingIds, CancellationToken ct = default);

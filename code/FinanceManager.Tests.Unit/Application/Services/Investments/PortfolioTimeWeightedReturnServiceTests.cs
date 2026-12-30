@@ -60,6 +60,36 @@ public class PortfolioTimeWeightedReturnServiceTests
     }
 
     [Fact]
+    public async Task GetAsync_BatchesDistinctOpeningAndTradedListingsInOrder()
+    {
+        const long tradedListing = 50;
+        var fixture = CreateFixture(
+            [PriorBuy(), new(2, tradedListing, DateOnly.FromDateTime(_start), InvestmentTransactionType.Buy, 1m, 100m, null, "PLN")],
+            new IInvestmentTransactionRepository.UserValuationInputs(
+                [new(_listingId, 1m)],
+                [new(tradedListing, DateOnly.FromDateTime(_start), 0.5m), new(tradedListing, DateOnly.FromDateTime(_start), 0.5m)]));
+        var token = TestContext.Current.CancellationToken;
+        fixture.PriceProvider
+            .Setup(x => x.GetPricePerUnitSeriesAsync(
+                It.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(new long[] { _listingId, tradedListing })),
+                DefaultCurrency.PLN, _start, _end, token))
+            .ReturnsAsync(new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>
+            {
+                [_listingId] = Prices((100m, 100m), (101m, 110m), (102m, 120m)),
+                [tradedListing] = Prices((100m, 100m), (101m, 100m), (102m, 130m)),
+            })
+            .Verifiable(Times.Once());
+
+        var result = await fixture.Service.GetAsync(_userId, DefaultCurrency.PLN, _start, _end, token);
+
+        fixture.PriceProvider.Verify();
+        fixture.PriceProvider.Verify(x => x.GetPricePerUnitSeriesAsync(
+            It.IsAny<long>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Equal(TimeWeightedReturnStatus.Available, result.Status);
+        Assert.Equal(0.25m, result.TotalReturn);
+    }
+
+    [Fact]
     public async Task GetAsync_ConvertsFlowsUsingHistoricalFx()
     {
         var fixture = CreateFixture(
@@ -328,7 +358,7 @@ public class PortfolioTimeWeightedReturnServiceTests
     {
         var bondReader = new Mock<IBondTransactionReader>();
         var transactionRepository = new Mock<IInvestmentTransactionRepository>();
-        var priceProvider = new Mock<IInvestmentPriceProvider>();
+        var priceProvider = new Mock<IInvestmentPriceProvider> { CallBase = true };
         var bondDetailsRepository = new Mock<IBondDetailsRepository>();
         var currencyExchange = new Mock<ICurrencyExchangeService>();
 

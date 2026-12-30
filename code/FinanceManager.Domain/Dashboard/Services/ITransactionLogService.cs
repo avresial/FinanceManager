@@ -4,6 +4,8 @@ namespace FinanceManager.Domain.Dashboard.Services;
 
 public interface ITransactionLogService
 {
+    const int MaxBatchSize = 850;
+
     /// <summary>
     /// Whether the user has recorded anything at all: a cash entry, a bond entry, a trade or a dividend payment.
     /// Each source is probed with a short-circuiting existence query, so no history is read.
@@ -11,6 +13,12 @@ public interface ITransactionLogService
     Task<bool> HasAny(int userId, CancellationToken cancellationToken = default);
 
     Task<TransactionLogItemsPage> GetItemsPage(int userId, TransactionLogQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stream up to <paramref name="maxItems"/> merged transactions in keyset order, starting with a small read per source
+    /// and refilling only each exhausted source incrementally in bounded chunks.
+    /// </summary>
+    IAsyncEnumerable<TransactionLogItem> StreamItems(int userId, TransactionLogQuery query, int maxItems, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The net change of every transaction in the query's range that matches its kind, currency and search filters, as one line per kind and

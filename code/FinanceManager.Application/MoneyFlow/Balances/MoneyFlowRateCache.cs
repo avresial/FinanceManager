@@ -14,8 +14,8 @@ public sealed class MoneyFlowRateCache(ICurrencyExchangeService exchangeService)
     private readonly ConcurrentDictionary<(string From, string To, DateTime Start, DateTime End), Lazy<Task<Dictionary<DateTime, decimal>>>> _series = [];
 
     /// <summary>The <see cref="CurrencyRateSeries"/> for the pair and range, loaded on first use.</summary>
-    public Task<Dictionary<DateTime, decimal>> GetAsync(Currency from, Currency to, DateTime start, DateTime end) =>
+    public Task<Dictionary<DateTime, decimal>> GetAsync(Currency from, Currency to, DateTime start, DateTime end, CancellationToken cancellationToken = default) =>
         _series.GetOrAdd(
             (from.ShortName.Trim().ToUpperInvariant(), to.ShortName.Trim().ToUpperInvariant(), start.Date, end.Date),
-            _ => new Lazy<Task<Dictionary<DateTime, decimal>>>(() => CurrencyRateSeries.LoadAsync(exchangeService, from, to, start, end))).Value;
+            _ => new Lazy<Task<Dictionary<DateTime, decimal>>>(() => CurrencyRateSeries.LoadAsync(exchangeService, from, to, start, end, cancellationToken))).Value;
 }

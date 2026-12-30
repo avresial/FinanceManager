@@ -39,6 +39,9 @@ public interface ITransactionEntryRepository<T>
     /// </summary>
     IAsyncEnumerable<T> GetByOwner(int userId, int partitionId, DateTime startDate, DateTime endDate, CancellationToken cancellationToken = default);
 
+    /// <summary>Reads saved entries for the exact, distinct (partition, UTC day) keys.</summary>
+    Task<List<T>> GetByOwnerDays(int userId, IReadOnlyCollection<(int Partition, DateTime Day)> keys, CancellationToken cancellationToken);
+
     /// <summary>
     /// The posting dates of the owner's oldest and newest entry of one partition (currency or bond definition);
     /// null when the owner has no entry there.

@@ -114,6 +114,13 @@ public sealed class CurrencyImportJobTracker(
         if (ApplyStatus(status)) Changed?.Invoke();
     }
 
+    internal void ReceiveConflict(ImportJobConflict conflict)
+    {
+        if (JobId is null || Conflicts.Any(x => x.ConflictId == conflict.ConflictId)) return;
+        Conflicts = [.. Conflicts, conflict];
+        Changed?.Invoke();
+    }
+
     internal bool ApplyStatus(CurrencyImportJobStatusDto status)
     {
         if (JobId != status.JobId || Status is not null && status.ProcessedEntries < Status.ProcessedEntries) return false;
@@ -137,6 +144,7 @@ public sealed class CurrencyImportJobTracker(
         bool takeServerResolution = false)
     {
         if (takeServerResolution) return [.. incoming];
+        if (incoming.Count == 0) return current as IReadOnlyList<ImportJobConflict> ?? [.. current];
 
         var currentById = current.ToDictionary(x => x.ConflictId);
         return [.. incoming.Select(x => currentById.TryGetValue(x.ConflictId, out var old) && old.IsResolved ? x with { IsResolved = true } : x),
@@ -150,12 +158,7 @@ public sealed class CurrencyImportJobTracker(
                 options.AccessTokenProvider = loginService.GetAccessToken)
             .WithAutomaticReconnect().Build();
         _hub.On<CurrencyImportJobStatusDto>("ImportStatusUpdated", Receive);
-        _hub.On<ImportJobConflict>("ConflictDiscovered", conflict =>
-        {
-            if (JobId is null || Conflicts.Any(x => x.ConflictId == conflict.ConflictId)) return;
-            Conflicts = [.. Conflicts, conflict];
-            Changed?.Invoke();
-        });
+        _hub.On<ImportJobConflict>("ConflictDiscovered", ReceiveConflict);
         var hub = _hub;
         hub.Reconnected += _ => RejoinAsync(hub);
         await _hub.StartAsync();

@@ -30,7 +30,7 @@ public class InvestmentBalanceServiceTests
         _valuationService.Setup(x => x.GetUserBalanceSeriesAsync(_userId, DefaultCurrency.PLN, start.Date, end.Date, It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
                          .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel> { [start] = new(start, 105), [end] = new(end, 127) });
 
-        var result = await _service.GetClosingBalance(_userId, DefaultCurrency.PLN, start, end);
+        var result = await _service.GetClosingBalance(_userId, DefaultCurrency.PLN, start, end, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([105m, 0m, 127m], result.Select(x => x.Value));
         // Account lookups are only needed for account-filtered charts.
@@ -61,9 +61,9 @@ public class InvestmentBalanceServiceTests
         _capitalSeriesService.Setup(x => x.GetCapitalSeriesAsync(-7, DefaultCurrency.PLN, start, start, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<DateTime, decimal> { [start] = 8 });
 
-        Assert.Equal(10, Assert.Single(await _service.GetClosingBalance(-7, DefaultCurrency.PLN, start, start)).Value);
+        Assert.Equal(10, Assert.Single(await _service.GetClosingBalance(-7, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken)).Value);
         Assert.Equal(8, Assert.Single(await _service.GetCapital(-7, DefaultCurrency.PLN, start, start)).Value);
-        Assert.Empty(await _service.GetClosingBalance(0, DefaultCurrency.PLN, start, start));
+        Assert.Empty(await _service.GetClosingBalance(0, DefaultCurrency.PLN, start, start, cancellationToken: TestContext.Current.CancellationToken));
         Assert.Empty(await _service.GetCapital(0, DefaultCurrency.PLN, start, start));
     }
 
@@ -75,7 +75,7 @@ public class InvestmentBalanceServiceTests
         _valuationService.Setup(x => x.GetUserBalanceSeriesAsync(_userId, DefaultCurrency.PLN, start.Date, end.Date, It.IsAny<ISet<string>?>(), It.IsAny<CancellationToken>()))
                          .ReturnsAsync(new Dictionary<DateTime, TimeSeriesModel>());
 
-        Assert.Empty(await _service.GetClosingBalance(_userId, DefaultCurrency.PLN, start, end));
+        Assert.Empty(await _service.GetClosingBalance(_userId, DefaultCurrency.PLN, start, end, cancellationToken: TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class InvestmentBalanceServiceTests
 
         Assert.Empty(await _service.GetInflow(_userId, DefaultCurrency.PLN, start, end));
         Assert.Empty(await _service.GetOutflow(_userId, DefaultCurrency.PLN, start, end));
-        Assert.Empty(await _service.GetNetCashFlow(_userId, DefaultCurrency.PLN, start, end));
+        Assert.Empty(await _service.GetNetCashFlow(_userId, DefaultCurrency.PLN, start, end, cancellationToken: TestContext.Current.CancellationToken));
 
         // No account enumeration or valuation should happen for cash-flow paths.
         _valuationService.VerifyNoOtherCalls();

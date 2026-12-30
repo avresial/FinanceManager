@@ -10,6 +10,7 @@ using FinanceManager.Domain.Assets.Repositories;
 using FinanceManager.Domain.Assets.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
+using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Entities;
 using FinanceManager.Domain.Shared.ExternalServices.Entities;
 using FinanceManager.Domain.Transactions.Investments.Entities;
@@ -74,6 +75,7 @@ public sealed class AssetCatalogDatabaseTests
         await ManualPrices_WinOverMarketPrices_AndAreSavedInBulk();
         await ManualPriceSavedByTwoAtOnce_IsRefusedForOne();
         await BatchRead_PicksTheSamePriceAsTheSingleRead();
+        await PortfolioPricing_UsesTheSameStatementCountForTwoAndFortyListings();
     }
 
     // Several sources price the same days: two enabled ones, a switched-off one, and a manual price on top.
@@ -111,15 +113,66 @@ public sealed class AssetCatalogDatabaseTests
         await using AppDbContext reading = new(_options);
         PriceQuoteRepository prices = new(reading);
         var batch = await prices.GetRangeBestFirst([listing.Id], start, start.AddDays(4), Ct);
+        var withSources = await prices.GetRangeBestFirstWithSources([listing.Id], start, start.AddDays(4), Ct);
+        var daily = withSources.BestPerDay();
 
         for (var day = 0; day <= 4; day++)
         {
             var single = await prices.GetLatestOnOrBefore(listing.Id, start.AddDays(day), cancellationToken: Ct);
+            var latest = await prices.GetLatestOnOrBefore([listing.Id, -1], start.AddDays(day), Ct);
             Assert.Equal(single!.Id, batch.First(quote => quote.PriceTime <= start.AddDays(day)).Id);
+            Assert.Equal(single.Id, Assert.Single(latest).Value.Id);
+            if (day < 4)
+                Assert.Equal(single.Id, daily[start.AddDays(day).UtcDateTime.Date].Id);
         }
 
         Assert.Equal(second.Id, batch.First(quote => quote.PriceTime == start).MarketDataSymbolId);
         Assert.Equal(manual.Id, batch[0].Id);
+    }
+
+    private async Task PortfolioPricing_UsesTheSameStatementCountForTwoAndFortyListings()
+    {
+        var ids = new List<long>();
+        for (var i = 0; i < 20; i++)
+        {
+            var asset = await AddAsset();
+            ids.AddRange(asset.Listings.Select(listing => listing.Id));
+        }
+
+        var counts = new List<(int Point, int WarmPoint, int Native, int Converted)>();
+        foreach (var size in new[] { 2, ids.Count })
+        {
+            var selection = ids.Take(size).ToArray();
+            var commands = 0;
+            var options = new DbContextOptionsBuilder<AppDbContext>(_options)
+                .LogTo(_ => commands++, [RelationalEventId.CommandExecuted]).Options;
+            await using AppDbContext reading = new(options);
+            using var cache = new MemoryCache(new MemoryCacheOptions());
+            IInvestmentPriceProvider prices = new InvestmentPriceProvider(new AssetListingRepository(reading), new PriceQuoteRepository(reading),
+                new Mock<IPriceQuoteIngestionService>(MockBehavior.Strict).Object, Mock.Of<ICurrencyRepository>(),
+                Mock.Of<ICurrencyExchangeService>(), cache, NullLogger<InvestmentPriceProvider>.Instance);
+            var day = _now.UtcDateTime;
+            var currency = new Currency(2, "EUR", "€");
+
+            var point = await prices.GetPricesPerUnitAsync(selection, currency, day, allowUsdFallback: true, Ct);
+            var pointCommands = commands;
+            var warm = await prices.GetPricesPerUnitAsync(selection, currency, day, allowUsdFallback: true, Ct);
+            var warmCommands = commands - pointCommands;
+            commands = 0;
+            var native = await prices.GetNativePriceSeriesAsync(selection, day, day, Ct);
+            var nativeCommands = commands;
+            commands = 0;
+            cache.Compact(1);
+            var converted = await prices.GetPricePerUnitSeriesAsync(selection, currency, day, day, Ct);
+            counts.Add((pointCommands, warmCommands, nativeCommands, commands));
+
+            Assert.Equal(selection, point.Keys);
+            Assert.Equal(point, warm);
+            Assert.All(native.Values, series => Assert.Equal(PriceQuoteType.Manual, Assert.Single(series).Value.QuoteType));
+            Assert.All(converted.Values, series => Assert.Equal(10m, Assert.Single(series).Value));
+        }
+
+        Assert.All(counts, count => Assert.Equal((1, 0, 3, 4), count));
     }
 
     // The reference is saved after the check for references and before the delete.

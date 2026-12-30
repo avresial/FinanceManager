@@ -50,9 +50,9 @@ public class LogEntryRepository(AppDbContext context) : ILogEntryRepository
             query = query.Where(e => e.TimestampUtc >= from);
         if (toUtc is DateTime to)
             query = query.Where(e => e.TimestampUtc <= to);
-        if (!string.IsNullOrWhiteSpace(search))
+        var normalizedSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim().ToLower();
+        if (normalizedSearch is not null)
         {
-            var normalizedSearch = search.Trim().ToLower();
             query = query.Where(e =>
                 e.Message.ToLower().Contains(normalizedSearch) ||
                 e.Category.ToLower().Contains(normalizedSearch) ||
@@ -60,15 +60,25 @@ public class LogEntryRepository(AppDbContext context) : ILogEntryRepository
                 (e.EventName != null && e.EventName.ToLower().Contains(normalizedSearch)));
         }
 
-        var total = await query.CountAsync(cancellationToken);
-        var items = await query
+        var page = query
             .OrderByDescending(e => e.TimestampUtc)
             .ThenByDescending(e => e.Id)
             .Skip(skip)
-            .Take(take)
-            .ToListAsync(cancellationToken);
+            .Take(take);
 
-        return (items, total);
+        if (skip == 0 && take > 0 && normalizedSearch is not null)
+        {
+            var firstPage = await page.ToListAsync(cancellationToken);
+
+            // A short first page already contains every match.
+            if (firstPage.Count < take)
+                return (firstPage, firstPage.Count);
+
+            return (firstPage, await query.CountAsync(cancellationToken));
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        return (await page.ToListAsync(cancellationToken), total);
     }
 
     public Task<int> DeleteOlderThan(DateTime cutoffUtc, CancellationToken cancellationToken = default) =>
