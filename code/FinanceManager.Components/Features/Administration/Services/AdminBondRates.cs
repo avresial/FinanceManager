@@ -11,6 +11,10 @@ public static class AdminBondRates
     /// <summary>Rates are stored as fractions with six decimal places, so a percentage keeps four; unit values keep four too.</summary>
     public const int DecimalPlaces = 4;
 
+    /// <summary>Annual percentages outside these are possible but rare, so they are more likely typed wrong: 0.053 or 530 for 5.30.</summary>
+    private const decimal _lowestUsualPercent = 0.5m;
+    private const decimal _highestUsualPercent = 25m;
+
     private static readonly CultureInfo _culture = CultureInfo.InvariantCulture;
 
     /// <summary>
@@ -84,7 +88,22 @@ public static class AdminBondRates
 
     public static bool HasTooManyDecimals(decimal number) => decimal.Round(number, DecimalPlaces) != number;
 
-    /// <summary>Asks about a rate that was probably meant as a fraction: 0.05 is 0.05%, not 5%.</summary>
-    public static string? GetFractionHint(string text) =>
-        ParsePercent(text) is > 0 and < 0.5m and decimal percent ? $"{FormatPercent(percent)}, not {ToInput(percent * 100)}%?" : null;
+    /// <summary>
+    /// Asks about a rate that was probably typed wrong: one meant as a fraction (0.05 is 0.05%, not 5%), or one without its
+    /// decimal point.
+    /// </summary>
+    public static string? GetHint(string text) => ParsePercent(text) switch
+    {
+        > 0 and < _lowestUsualPercent and decimal percent => $"{FormatPercent(percent)}, not {ToInput(percent * 100)}%?",
+        > _highestUsualPercent and decimal percent => $"{FormatPercent(percent)} is unusually high.",
+        _ => null,
+    };
+
+    /// <summary>What to ask before a rate is saved that was probably typed wrong; null for a usual one.</summary>
+    public static string? GetWarning(decimal percent) => percent switch
+    {
+        < _lowestUsualPercent => $"{FormatPercent(percent)} a year is unusually low.",
+        > _highestUsualPercent => $"{FormatPercent(percent)} a year is unusually high.",
+        _ => null,
+    };
 }

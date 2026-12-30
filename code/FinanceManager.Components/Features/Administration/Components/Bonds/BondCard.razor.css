@@ -79,7 +79,7 @@ h3 {
 }
 
 .fm-bond ::deep .fm-bond-error,
-.fm-bond ::deep .fm-bond-low {
+.fm-bond ::deep .fm-bond-hint {
     display: block;
     margin-top: 4px;
     font-size: 13px;
@@ -90,7 +90,7 @@ h3 {
     color: var(--bad);
 }
 
-.fm-bond ::deep .fm-bond-low {
+.fm-bond ::deep .fm-bond-hint {
     color: var(--dim);
 }
 
