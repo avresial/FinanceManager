@@ -193,7 +193,18 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         _testDatabase.Context.Bonds.Add(CreateBondDetails(1, _nowUtc));
         await _testDatabase.Context.SaveChangesAsync(TestContext.Current.CancellationToken);
 
+        for (var day = new DateTime(_nowUtc.Year, _nowUtc.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-3).AddDays(-7); day <= _nowUtc.Date; day = day.AddDays(1))
+            _testDatabase.Context.ExchangeRates.Add(new ExchangeRate
+            {
+                FromCurrency = "PLN",
+                ToCurrency = "USD",
+                Date = day,
+                Rate = day == _nowUtc.Date ? 0.25m : 0.2m
+            });
+
         _testDatabase.Context.CurrencyEntries.AddRange(
+            new CashEntry(3, _nowUtc.AddMonths(-2), 100m) { UserId = 1, CurrencyId = DefaultCurrency.USD.Id, Labels = [salary] },
+            new CashEntry(4, _nowUtc.AddMonths(-1), 900m) { UserId = 2, CurrencyId = DefaultCurrency.USD.Id, Labels = [salary] },
             new CashEntry(1, _nowUtc.AddMonths(-2), 3000m) { UserId = 1, CurrencyId = DefaultCurrency.PLN.Id, Labels = [salary] },
             new CashEntry(2, _nowUtc, 4500m) { UserId = 1, CurrencyId = DefaultCurrency.PLN.Id, Labels = [salary] });
         _testDatabase.Context.BondEntries.Add(new BondEntry(1, _nowUtc.AddDays(-1), 12000m, 1) { UserId = 1 });
@@ -204,11 +215,12 @@ public class AssetsControllerTests(OptionsProvider optionsProvider) : Controller
         var result = await new AssetsHttpClient(Client).GetInvestmentPaycheckEstimate(1, DefaultCurrency.USD, _nowUtc, 0.05m, 3);
 
         Assert.NotNull(result);
-        Assert.Equal(12001.20m, result.InvestableAssetsValue);
-        Assert.Equal(50m, result.SustainableMonthlyPaycheck);
+        Assert.Equal(3000.30m, result.InvestableAssetsValue);
+        Assert.Equal(12.50m, result.SustainableMonthlyPaycheck);
         Assert.Equal(3, result.SalaryMonthsRequested);
         Assert.Equal(1, result.SalaryMonthsUsed);
-        Assert.Equal(3000m, result.AverageMonthlySalary);
+        Assert.Empty(result.MissingCurrencies);
+        Assert.Equal(700m, result.AverageMonthlySalary);
         Assert.True(result.HasPartialSalaryHistory);
     }
 

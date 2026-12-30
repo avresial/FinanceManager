@@ -3,6 +3,7 @@ namespace FinanceManager.Domain.MoneyFlow.Entities;
 public class InvestmentPaycheckEstimate
 {
     public IReadOnlyList<string> MissingBonds { get; set; } = [];
+    public IReadOnlyList<string> MissingCurrencies { get; set; } = [];
     public DateTime AsOfDate { get; set; }
     public decimal AnnualWithdrawalRate { get; set; }
     public decimal InvestableAssetsValue { get; set; }
