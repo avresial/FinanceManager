@@ -76,6 +76,29 @@ public class MoneyFlowControllerTests(OptionsProvider optionsProvider) : Control
         { Id = id };
     }
 
+    [Fact]
+    public async Task MonthlyInvesting_UsesOwnerBondPrincipalWithoutSalary()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Authorize("TestUser", 1, UserRole.User);
+        var client = new MoneyFlowHttpClient(Client);
+        var bond = CreateBondDetails(7, _nowUtc, 100m);
+        _testDatabase.Context.Bonds.Add(bond);
+        _testDatabase.Context.BondEntries.AddRange(
+            new BondEntry(1, _nowUtc, 3m, bond.Id) { UserId = 1 },
+            new BondEntry(2, _nowUtc, -1m, bond.Id) { UserId = 1 },
+            new BondEntry(3, _nowUtc, 8m, bond.Id) { UserId = 2 });
+        await _testDatabase.Context.SaveChangesAsync(ct);
+
+        var result = await client.GetMonthlyInvesting(1, DefaultCurrency.PLN.Id, ct);
+        Assert.Equal(12, result.Amounts.Length);
+        Assert.Equal(200m, result.Amounts[^1]);
+        Assert.Equal(200m, result.Average);
+        Assert.Equal(1, result.Streak);
+        Assert.Equal(HttpStatusCode.NotFound, (await Client.GetAsync("api/MoneyFlow/GetMonthlyInvesting?userId=1&currencyId=9999", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Client.GetAsync("api/MoneyFlow/GetMonthlyInvesting?userId=2&currencyId=0", ct)).StatusCode);
+    }
+
     private async Task SeedCashEntries()
     {
         FinancialLabel salary = new() { Name = "salary" };

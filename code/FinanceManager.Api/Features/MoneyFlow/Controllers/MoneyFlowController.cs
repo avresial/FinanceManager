@@ -1,4 +1,5 @@
 using FinanceManager.Api.Shared.Helpers;
+using FinanceManager.Application.MoneyFlow.InvestmentRate;
 using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Repositories;
@@ -152,6 +153,17 @@ public class MoneyFlowController(INetWorthService netWorthService, ILabelsValueS
         if (currencyId is int id) return await currencyRepository.GetCurrency(id, ct);
         var user = await users.GetUser(userId);
         return user is null ? DefaultCurrency.PLN : await currencyRepository.GetCurrency(user.PreferredCurrencyId, ct) ?? DefaultCurrency.PLN;
+    }
+
+    [HttpGet("GetMonthlyInvesting")]
+    [ProducesResponseType<MonthlyInvesting>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMonthlyInvesting(int userId, int currencyId,
+        [FromServices] MonthlyInvestingService service, CancellationToken cancellationToken)
+    {
+        if (!ApiAuthenticationHelper.IsAuthenticatedUser(User, userId)) return Forbid();
+        var currency = await currencyRepository.GetCurrency(currencyId, cancellationToken);
+        if (currency is null) return NotFound();
+        return Ok(await service.GetAsync(userId, currency, DateTime.UtcNow, cancellationToken));
     }
 
     [HttpGet("GetInvestmentRate")]

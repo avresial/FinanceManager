@@ -17,7 +17,7 @@ public partial class AssetsPage : ComponentBase
         new("investment-earnings", "What you earned", new(6, 12), DashboardCardWidths.ThirdToFull, DashboardCardPreview.Bars),
         new("return-attribution", "Return attribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
         new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Figures),
-        new("investment-rate", "Investment rate", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
+        new("investment-rate", "How much you invest", new(4, 6), DashboardCardWidths.ThirdToFull, DashboardCardPreview.Bars),
         new("diversification", "Asset diversification", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Gauge),
         new("fee-drag", "Fund fees", new(6, 6), DashboardCardWidths.ThirdHalfOrFull, DashboardCardPreview.List),
     ];
