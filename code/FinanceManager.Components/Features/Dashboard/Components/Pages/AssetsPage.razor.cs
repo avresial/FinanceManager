@@ -13,7 +13,7 @@ public partial class AssetsPage : ComponentBase
         new("assets-distribution", "Assets distribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Donut),
         new("investments-value", "Investments value", new(6, 8), DashboardCardWidths.HalfToFull, DashboardCardPreview.Lines),
         new("holdings", "Holdings", new(6, 6), DashboardCardWidths.HalfOrTwoThirds, DashboardCardPreview.List),
-        new("dividends", "Dividend income", new(6, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.List),
+        new("dividends", "Dividend income", new(6, 6), DashboardCardWidths.ThirdHalfOrFull, DashboardCardPreview.List),
         new("investment-earnings", "What you earned", new(6, 12), DashboardCardWidths.ThirdToFull, DashboardCardPreview.Bars),
         new("return-attribution", "Return attribution", new(4, 6), DashboardCardWidths.ThirdToTwoThirds, DashboardCardPreview.Bars),
         new("investment-paycheck", "Investment paycheck", new(4, 6), DashboardCardWidths.ThirdOrHalf, DashboardCardPreview.Figures),
@@ -30,7 +30,7 @@ public partial class AssetsPage : ComponentBase
     // shows the card's own loading state instead. #985
     private readonly HashSet<string> _pendingRangeChangeCards = [];
 
-    private string _displayCurrency = string.Empty;
+    private string? _displayCurrency;
 
     [Inject] public required ISettingsService Settings { get; set; }
 
@@ -45,6 +45,7 @@ public partial class AssetsPage : ComponentBase
         }
         catch (Exception)
         {
+            _displayCurrency = string.Empty;
             // The dividend dialog falls back to the holding's own currency when the display currency is unknown.
         }
     }

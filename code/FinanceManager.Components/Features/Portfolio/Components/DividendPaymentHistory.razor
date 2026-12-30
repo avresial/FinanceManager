@@ -4,7 +4,7 @@
 <div class="@(Height is null ? "fm-dividend-sizer" : "fm-dividend-sizer fm-dividend-sizer--sized")" style="@(Height is null ? null : $"--fm-card-height:{Height}")">
 <MudCard Outlined="true" Class="fm-dividend-card rounded-lg d-flex flex-column">
     <section aria-label="Dividend income" class="d-flex flex-column overflow-hidden" inert="@_editVisible">
-        <CardHeader Title="Dividend income" Subtitle="@Subtitle" InfoText="Recorded payouts do not change balances or investment returns.">
+        <CardHeader Title="Dividend income" InfoText="Rows show the paid currency. This year’s total uses payment-day rates. Recorded payouts do not change balances or investment returns.">
             <Actions>
                 <MudButton @ref="_recordButton" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Size="Size.Small"
                            Disabled="@(Busy || _error is not null)" OnClick="ShowRecord" aria-label="Record dividend">Record</MudButton>
@@ -20,32 +20,36 @@
             {
                 @if (_error is not null)
                 {
-                    <MudAlert Severity="Severity.Error" Class="my-3">@_error <MudButton OnClick="ReloadHistoryAsync">Retry</MudButton></MudAlert>
+                    <MudAlert Severity="Severity.Error" Class="my-3">@_error <MudButton OnClick="ReloadHistoryAsync">Try again</MudButton></MudAlert>
                 }
-                @if (Payments.Count == 0 && _error is null)
+                @if (_total is not null)
+                {
+                    <div class="dividend-total" role="status">
+                        <span>This year · @_total.Year</span>
+                        <strong>@(UpdatingTotal ? "Updating…" : _total.Currency is string currency ? MoneyFormatter.Format(_total.Amount, currency) : "Unavailable")</strong>
+                    </div>
+                    @if (_total.ExcludedPayments > 0 && !UpdatingTotal)
+                    {
+                        <p class="mud-typography-caption mud-text-secondary">@(_total.ExcludedPayments == 1 ? "1 payment excluded" : $"{_total.ExcludedPayments} payments excluded") · Currency or rate unavailable</p>
+                    }
+                }
+                var payments = Payments;
+                @if (payments.Count == 0 && _error is null)
                 {
                     <MudAlert Severity="Severity.Info">No dividend payments yet.</MudAlert>
                 }
-                else if (Payments.Count > 0)
+                else if (payments.Count > 0)
                 {
                     <ul class="dividend-list" aria-label="Dividend payment history">
-                        @foreach (var payment in Payments)
+                        @foreach (var payment in payments)
                         {
                             <li @key="payment.Id">
-                                <div class="dividend-holding">
-                                    <strong>@payment.Ticker</strong>
-                                    <span class="mud-typography-caption mud-text-secondary">@DateFormatter.Format(payment.PaymentDate) · @payment.HoldingName</span>
-                                    @if (!string.IsNullOrWhiteSpace(payment.Notes))
-                                    {
-                                        <span class="mud-typography-caption">@payment.Notes</span>
-                                    }
-                                </div>
-                                <span class="dividend-amount">@FormatCashReceived(payment)</span>
-                                <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Disabled="@Busy"
-                                         AriaLabel="@($"Actions for {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">
-                                    <MudMenuItem OnClick="@(() => ShowEdit(payment))" aria-label="@($"Edit dividend {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">Edit</MudMenuItem>
-                                    <MudMenuItem OnClick="@(() => Delete(payment))" aria-label="@($"Delete dividend {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}")">Delete</MudMenuItem>
-                                </MudMenu>
+                                <button type="button" class="dividend-row" disabled="@Busy" @onclick="() => ShowEdit(payment)"
+                                        aria-label="@($"Edit dividend {payment.Ticker} on {DateFormatter.Format(payment.PaymentDate)}, {FormatCashReceived(payment)}")">
+                                    <span class="mud-text-secondary">@DateFormatter.Format(payment.PaymentDate)</span>
+                                    <span class="dividend-holding" title="@payment.HoldingName"><strong>@payment.Ticker</strong> <span class="mud-text-secondary">@payment.HoldingName</span></span>
+                                    <span class="dividend-amount">@FormatCashReceived(payment)</span>
+                                </button>
                             </li>
                         }
                     </ul>
@@ -68,8 +72,7 @@
                 <MudText Typo="Typo.h6" Class="mb-3">@(_editingPayment is null ? "Record dividend" : "Edit dividend")</MudText>
                 <DividendPaymentFormBody @key="_editingPayment?.Id ?? 0"
                                          Payment="_editingPayment"
-                                         Holdings="_holdings"
-                                         AvailableCurrencies="_availableCurrencies"
+                                         OnDelete="Delete"
                                          DefaultCurrency="@DefaultCurrency"
                                          FocusAmountOnOpen="true"
                                          OnSaved="OnDividendSavedAsync"

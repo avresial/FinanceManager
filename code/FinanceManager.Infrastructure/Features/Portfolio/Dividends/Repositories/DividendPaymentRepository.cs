@@ -25,6 +25,12 @@ public class DividendPaymentRepository(AppDbContext context) : IDividendPaymentR
     private IQueryable<InvestmentTransaction> Trades(int userId) =>
         context.InvestmentTransactions.Where(x => x.UserId == userId);
 
+    public async Task<IReadOnlyList<DividendDay>> GetDailyTotals(int userId, DateOnly start, DateOnly end, CancellationToken ct = default) =>
+        await Payments(userId).Where(x => x.PaymentDate >= start && x.PaymentDate <= end)
+            .GroupBy(x => new { x.PaymentDate, x.Currency })
+            .Select(g => new DividendDay(g.Key.PaymentDate, g.Key.Currency, g.Sum(x => x.Amount), g.Count()))
+            .ToListAsync(ct);
+
     public async Task<DividendPaymentPage> GetHistory(int userId, int page, int pageSize, CancellationToken ct = default)
     {
         var query = Payments(userId).AsNoTracking();

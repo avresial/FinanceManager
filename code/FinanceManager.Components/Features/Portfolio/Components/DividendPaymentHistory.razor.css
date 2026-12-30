@@ -2,21 +2,63 @@
     padding: 0;
     list-style: none;
 }
-.dividend-list li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: .5rem;
-    padding: .6rem 0;
-    border-bottom: 1px solid var(--mud-palette-divider);
-}
-.dividend-holding {
+.dividend-total {
     display: flex;
-    flex-direction: column;
-    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .25rem;
+    padding-block: .5rem;
 }
+
+.dividend-total strong {
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.dividend-row {
+    display: grid;
+    grid-template-columns: 6rem minmax(0, 1fr) auto;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    gap: .5rem;
+    border-top: 1px solid var(--mud-palette-divider);
+    text-align: left;
+    color: inherit;
+    font-size: .875rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.dividend-row:hover, .dividend-row:focus-visible {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.dividend-holding {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .dividend-amount {
     font-variant-numeric: tabular-nums;
+    font-weight: 500;
+}
+
+.fm-dividend-content {
+    container-type: inline-size;
+}
+
+@container (max-width: 360px) {
+    .dividend-row {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: .375rem;
+        font-size: .8125rem;
+    }
+
+    .dividend-holding span {
+        display: none;
+    }
 }
 
 /* Wide screens keep the shared card height so a row of cards lines up; phones size to the content, up to that

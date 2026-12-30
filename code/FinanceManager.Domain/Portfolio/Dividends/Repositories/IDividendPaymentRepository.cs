@@ -8,7 +8,7 @@ public interface IDividendPaymentRepository
 {
     Task<bool> HasPayments(int userId, CancellationToken ct = default);
     Task<DividendPayment?> Get(long id, CancellationToken ct = default);
-    // A null accountId reads the owner's payments across every account and the unlinked ones.
+    Task<IReadOnlyList<DividendDay>> GetDailyTotals(int userId, DateOnly start, DateOnly end, CancellationToken ct = default);
     Task<DividendPaymentPage> GetHistory(int userId, int page, int pageSize, CancellationToken ct = default);
     /// <summary>The owner's payments for the Transactions feed, newest first; a payment sits at UTC midnight of its payment date.</summary>
     Task<IReadOnlyList<DividendPaymentDto>> GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct = default);
