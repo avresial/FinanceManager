@@ -2,6 +2,7 @@ using AngleSharp.Dom;
 using Bunit;
 using FinanceManager.Components.Features.Dashboard.Components.Cards.Assets;
 using FinanceManager.Components.Features.Dashboard.Models;
+using FinanceManager.Components.Features.Dashboard.Services;
 using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
@@ -277,6 +278,7 @@ public class InvestmentEarningsCardTests
         context.Services.AddSingleton(login.Object);
         context.Services.AddSingleton<ISnapshotRefreshCoordinator>(new TrackingCoordinator(snapshots ?? new JsonSnapshotService()));
         context.Services.AddSingleton(new AssetsHttpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") }));
+        context.Services.AddSingleton<AssetsPageCardsRequestCoordinator>();
         return context;
     }
 
