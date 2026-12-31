@@ -1,105 +1,100 @@
-@using FinanceManager.Domain.MoneyFlow.Entities
+@using FinanceManager.Components.Shared.Helpers
 
-<MudCard Outlined Class="rounded-lg pc-card d-flex flex-column" Style="@($"height:{Height};")">
-    <CardHeader Title="Investment paycheck"
-                Subtitle="What your portfolio could pay you each month"
-                InfoAriaLabel="About investment paycheck card"
-                InfoTooltipClass="fm-card-info-glossary">
-        <InfoContent>
-            <div class="fm-card-info-glossary-head">What's in this card</div>
-            <dl>
-                <dt>Investment paycheck</dt>
-                <dd>The monthly amount your portfolio could sustainably pay you if your salary stopped today.</dd>
-                <dt>Withdrawal rate</dt>
-                <dd>The annual share of your portfolio you'd draw down. 4% is the classic "safe withdrawal rate", historically tested to last 30+ years of retirement.</dd>
-                <dt>Conservative / Standard / Aggressive</dt>
-                <dd>Presets at 3% / 4% / 5%. Lower rates reduce the risk of running out. Higher rates pay more but deplete faster.</dd>
-                <dt>Replacement %</dt>
-                <dd>What share of your average monthly salary this paycheck would cover.</dd>
-                <dt>Total investments value</dt>
-                <dd>Current market value of your investable assets, including stocks, bonds and funds. Cash and liabilities are excluded.</dd>
-                <dt>@(Source?.SalaryMonthsUsed ?? 0) of @SalaryMonths months</dt>
-                <dd>Months of salary history used to calculate the average.</dd>
-            </dl>
-        </InfoContent>
-    </CardHeader>
-    <MudCardContent Class="pc-card-content d-flex flex-column flex-grow-1 pt-0">
+<MudCard Outlined Class="rounded-lg" Style="@($"height:{Height};")">
+    <div class="paycheck">
+        <div class="summary">
+            <CardHeader Title="What it could pay you" InfoAriaLabel="About investment paycheck card"
+                        InfoTooltipClass="fm-card-info-glossary">
+                <InfoContent>
+                    <div class="fm-card-info-glossary-head">Investment paycheck</div>
+                    <p>Choose the share of your investments to withdraw each year. Taking more increases the risk of running out of money.</p>
+                    <p>The estimate includes bonds and investment holdings. It excludes cash and debts.</p>
+                    @if (Source?.AverageMonthlySalary is > 0)
+                    {
+                        <p>Average salary: @FormatCurrency(Source.AverageMonthlySalary.Value) across @Source.SalaryMonthsUsed of the last @Source.SalaryMonthsRequested complete months.</p>
+                    }
+                </InfoContent>
+            </CardHeader>
+            @if (Source?.InvestableAssetsValue > 0)
+            {
+                <div class="answer" role="status" aria-atomic="true">
+                    <div>
+                        <strong style="@($"min-width:{MoneyFormatter.FormatNumber(Payout(8)).Length}ch")">@MoneyFormatter.FormatNumber(MonthlyPaycheck)</strong>
+                        @Currency.ShortName a month
+                    </div>
+                    @if (ReplacementRatio is decimal ratio)
+                    {
+                        <span title="@SalaryDescription">@($"{ratio * 100:0.##}%") of salary</span>
+                    }
+                    else
+                    {
+                        <span>No salary found</span>
+                    }
+                </div>
+            }
+            @if (Source is not null)
+            {
+                <div class="notes">
+                    @if (Source.MissingCurrencies is not null)
+                    {
+                        <p>Excluded because rates are unavailable: @Source.MissingCurrencies.</p>
+                    }
+                    <MissingBondRatesNote BondNames="@Source.MissingBondNames" />
+                </div>
+            }
+        </div>
         @if (Source is null && IsLoading)
         {
-            <div class="pc-hero">
-                <MudText Typo="Typo.h3" Class="pc-hero-num pc-hero-num--loading">
-                    <StringSpinner CharactersCount="4" />
-                </MudText>
-            </div>
+            <div class="state" role="status">Loading investment paycheck…</div>
         }
         else if (Source is null && HasError)
         {
-            <div class="pc-vs pc-vs--muted">Investment paycheck data is currently unavailable.</div>
+            <div class="state" role="alert">
+                Investment paycheck data is currently unavailable.
+                <MudButton Color="Color.Primary" OnClick="Retry">Try again</MudButton>
+            </div>
+        }
+        else if (Source is not null && Source.InvestableAssetsValue <= 0)
+        {
+            <div class="state">
+                @if (Source.MissingBondNames is not null || Source.MissingCurrencies is not null)
+                {
+                    <strong>No payout could be estimated</strong>
+                }
+                else
+                {
+                    <strong>Nothing invested yet</strong>
+                    <span>What it could pay you each month appears here.</span>
+                    <MudButton Color="Color.Primary" Href="/Transactions?dialog=add-entry&amp;kind=investment">Add transaction</MudButton>
+                }
+            </div>
         }
         else if (Source is not null)
         {
-            <div class="pc-hero">
-                <span class="pc-hero-num">@FormatMonthly(MonthlyPaycheck)</span>
-                <span class="pc-hero-cur">@Currency.ShortName</span>
-                <span class="pc-hero-per">/mo</span>
-            </div>
-
-            @if (Source.SalaryMonthsUsed > 0 && Source.AverageMonthlySalary is { } avgSalary)
-            {
-                <div class="pc-vs">
-                    Covers
-                    <span class="pc-vs-pill">
-                        @FormatReplacement(ReplacementRatio)
-                    </span>
-                    of your average @FormatCurrency(avgSalary) salary.
+            <div class="chart">
+                <div class="levels" role="radiogroup" aria-label="Share you take each year">
+                    @foreach (var rate in Enumerable.Range(2, 7))
+                    {
+                        var payout = Payout(rate);
+                        <label>
+                            <input type="radio" name="@_group" value="@rate" checked="@(_percent == rate)"
+                                   aria-label="@($"{rate}% a year, {FormatCurrency(payout)} a month")"
+                                   @onchange="() => _percent = rate" />
+                            <span class="plot">
+                                <span class="bar" style="@($"height:calc((100% - 22px) * {rate} / 8)")">
+                                    <span>@BarLabel(payout)</span>
+                                </span>
+                            </span>
+                            <span class="rate">@rate%</span>
+                        </label>
+                    }
                 </div>
-            }
-            else
-            {
-                <div class="pc-vs pc-vs--muted">
-                    No salary history yet — replacement % will appear once income entries are recorded.
+                <div class="ends">
+                    <span>Safer</span>
+                    <span>a year, of @FormatCurrency(Source.InvestableAssetsValue)</span>
+                    <span>Riskier</span>
                 </div>
-            }
-        }
-
-        <div class="pc-slider-block">
-            <div class="pc-slider-head">
-                <span class="pc-slider-label">Withdrawal rate</span>
-                <span class="pc-slider-val">@FormatRate(_annualWithdrawalRate)</span>
             </div>
-            <MudSlider T="decimal" Value="_annualWithdrawalRate" ValueChanged="OnRateChanged"
-                       Min="_rateMin" Max="_rateMax" Step="_rateStep" Immediate="true"
-                       Color="Color.Primary" Class="pc-slider" />
-            <div class="pc-named-chips">
-                @foreach (var preset in _presets)
-                {
-                    var isOn = Math.Abs(preset.Rate - _annualWithdrawalRate) < 0.0005m;
-                    <button type="button"
-                            class="@($"pc-named-chip {(isOn ? "pc-named-chip--on" : string.Empty)}")"
-                            @onclick="() => OnPresetSelected(preset.Rate)">
-                        <span class="pc-named-chip-label">@preset.Label</span>
-                        <span class="pc-named-chip-rate">@($"{preset.Rate * 100:0}%")</span>
-                    </button>
-                }
-            </div>
-        </div>
-
-        @if (Source is not null)
-        {
-        <div class="pc-foot">
-            <span>
-                <MudTooltip Text="The total value of all investments currently owned by the user.">
-                    <span class="pc-foot-label">Total investments value:</span>
-                </MudTooltip>
-                <span class="pc-foot-num">@FormatCurrency(Source.InvestableAssetsValue)</span>
-            </span>
-            @if (Source.SalaryMonthsUsed != Source.SalaryMonthsRequested)
-            {
-                <span class="@(Source.SalaryMonthsUsed > 0 ? "pc-foot-meta pc-foot-meta--warn" : "pc-foot-meta")">
-                    @Source.SalaryMonthsUsed of @Source.SalaryMonthsRequested mo
-                </span>
-            }
-        </div>
         }
-    </MudCardContent>
+    </div>
 </MudCard>

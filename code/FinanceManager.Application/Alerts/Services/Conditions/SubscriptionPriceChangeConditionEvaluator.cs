@@ -56,6 +56,7 @@ public sealed class SubscriptionPriceChangeConditionEvaluator : IAlertConditionE
         var message = $"Subscription '{top.Sub.Name}' price changed from {top.From.ToString("N2", inv)} to {top.Sub.LastAmount.ToString("N2", inv)}";
         var context = new Dictionary<string, string>
         {
+            ["CurrencyCode"] = top.Sub.Currency,
             ["PatternId"] = top.Sub.PatternId.ToString(),
             ["SubscriptionName"] = top.Sub.Name,
             ["PreviousAmount"] = top.From.ToString("F2", inv),

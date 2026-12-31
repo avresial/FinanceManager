@@ -5,11 +5,13 @@ using FinanceManager.Domain.Labels.Repositories;
 using FinanceManager.Domain.TransactionRules;
 using FinanceManager.Domain.TransactionRules.Actions;
 using FinanceManager.Domain.TransactionRules.Commands;
+using FinanceManager.Domain.TransactionRules.Conditions;
 using FinanceManager.Domain.TransactionRules.Dtos;
 using FinanceManager.Domain.TransactionRules.Entities;
 using FinanceManager.Domain.TransactionRules.Models;
 using FinanceManager.Domain.TransactionRules.Repositories;
 using FinanceManager.Domain.TransactionRules.Services;
+using FinanceManager.Domain.Transactions.Cash.Dtos;
 using FinanceManager.Domain.Transactions.Cash.Entities;
 using FinanceManager.Domain.Transactions.Cash.Repositories;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
@@ -93,14 +95,21 @@ public sealed class TransactionRuleService(
 
         var application = new TransactionRuleApplication([rule], await LoadLabelsAsync(cancellationToken));
         var results = new List<TransactionRuleTestResultDto>(_maxTestResults);
+        var numericConditionCount = rule.Conditions.Count(condition => condition is AmountCondition or DirectionCondition);
+        // A numeric-only draft normally gets all five matches in one read. If a provider leaves an
+        // amount comparison to the rule engine, resume with full pages to avoid many small reads.
+        var pageSize = numericConditionCount > 0 && numericConditionCount == rule.Conditions.Count
+            ? _maxTestResults : _historyPageSize;
 
         // Newest first, one bounded page at a time, until enough matches are found or the history ends.
         OwnerHistoryBoundary? boundary = null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var page = await cashTransactionReader.GetHistory(userId,
-                new OwnerHistoryQuery(null, null, _historyPageSize, boundary, IncludeDetails: true), cancellationToken);
+            OwnerHistoryQuery query = numericConditionCount > 0
+                ? new CashRulePreviewQuery(pageSize, boundary, rule.Conditions)
+                : new OwnerHistoryQuery(null, null, pageSize, boundary, IncludeDetails: true);
+            var page = await cashTransactionReader.GetHistory(userId, query, cancellationToken);
             foreach (var entry in page)
             {
                 var before = TransactionRuleApplication.ToFacts(entry);
@@ -116,11 +125,12 @@ public sealed class TransactionRuleService(
                     return results;
             }
 
-            if (page.Count < _historyPageSize)
+            if (page.Count < pageSize)
                 return results;
 
             var last = page[^1];
             boundary = new OwnerHistoryBoundary(last.PostingDate, last.EntryId, IncludeEqualId: false);
+            pageSize = _historyPageSize;
         }
     }
 
@@ -173,22 +183,24 @@ public sealed class TransactionRuleService(
 
     public async Task<TransactionRuleApplication> LoadApplicationAsync(int userId, CancellationToken cancellationToken = default)
     {
-        // Rules name labels, so both have to come from the same side of a rename. Read the rules again if a label changed
-        // while they were being read.
-        var labels = await LoadLabelsAsync(cancellationToken);
-        while (true)
+        var definitions = await repository.GetByUserId(userId, cancellationToken);
+        while (definitions.Any(rule => rule.IsEnabled))
         {
-            var definitions = await repository.GetByUserId(userId, cancellationToken);
-            var labelsAfter = await LoadLabelsAsync(cancellationToken);
-            if (NamesById(labels).SequenceEqual(NamesById(labelsAfter)))
-                return new(definitions.Select(BuildRuntimeRule).ToList(), labelsAfter);
+            // Renames update the catalog and rule actions together. Read the catalog between two
+            // rule reads and retry if the enabled actions (which reference labels by name) changed.
+            var labels = await LoadLabelsAsync(cancellationToken);
+            var definitionsAfter = await repository.GetByUserId(userId, cancellationToken);
+            if (EnabledActions(definitions).SequenceEqual(EnabledActions(definitionsAfter)))
+                return new(definitionsAfter.Select(BuildRuntimeRule).ToList(), labels);
 
-            labels = labelsAfter;
+            definitions = definitionsAfter;
         }
+
+        return new([], []);
     }
 
-    private static IEnumerable<(int Id, string Name)> NamesById(IEnumerable<FinancialLabel> labels) =>
-        labels.OrderBy(label => label.Id).Select(label => (label.Id, label.Name));
+    private static IEnumerable<(Guid Id, string ActionsJson)> EnabledActions(IEnumerable<TransactionRuleDefinition> definitions) =>
+        definitions.Where(rule => rule.IsEnabled).Select(rule => (rule.Id, rule.ActionsJson));
 
     public async Task<TransactionRuleApplyResultDto> ApplyRetroactivelyAsync(int userId, ApplyTransactionRules command, CancellationToken cancellationToken = default)
     {
@@ -244,7 +256,7 @@ public sealed class TransactionRuleService(
         }
 
         if (updated > 0)
-            await financialAlertService.EvaluateAlertsAsync(userId, cancellationToken);
+            await financialAlertService.CheckAfterWriteAsync(userId, cancellationToken);
 
         return new(examined, updated);
     }

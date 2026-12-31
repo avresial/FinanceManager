@@ -424,6 +424,20 @@ public sealed class TransactionRulesPageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task List_IsCentered_UntilTheCardFirstOpens()
+    {
+        var page = Render();
+        Assert.Contains("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await OpenAsync(page, 1);
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+
+        await GoAsync(page, "TransactionRules");
+        Assert.False(IsOpen(page));
+        Assert.DoesNotContain("fm-content-position--centered", page.Find(".fm-content-position").ClassName);
+    }
+
+    [Fact]
     public async Task OpenRuleAgain_CloseButtonAndEscape_GoBackToTheList()
     {
         var page = Render();

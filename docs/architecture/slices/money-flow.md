@@ -10,7 +10,6 @@
 flowchart LR
     subgraph Reads["Owner readers (owner ledger slice)"]
         POS["GetPositions / GetValueRange<br/>cash · bonds"]
-        LT["GetLabelTotals<br/>one grouped SUM per label"]
         LE["GetLabeledEntries<br/>entries + label ids"]
         RC["GetRecurringCandidates"]
     end
@@ -18,10 +17,10 @@ flowchart LR
     CAT["Spending-necessity classifications<br/>on shared labels (Investment, essential, want …)"]
     POS --> NW["Net worth · assets · liabilities · balances"]
     INV["Investment valuation<br/>(portfolio slice)"] --> NW
-    LT --> LV["Labels value card"]
+    LE --> LV["Money by label"]
     LE --> SR["Savings rate"] & IR["Investment rate"] & ED["Expense distribution"] & ES["Essential spending"] & PAY["Paycheck estimator"]
     SL --> SR & IR & PAY
-    CAT --> SR & ED & ES
+    CAT --> SR & ED & ES & LV
     TR[("Owner trades<br/>signed amount + fee")] --> IR
     INV --> PAY
     BV["Pooled bond value"] --> PAY
@@ -30,6 +29,16 @@ flowchart LR
 ```
 
 ## How it works
+
+### Money by label
+
+[LabelsValueService](../../../code/FinanceManager.Application/MoneyFlow/LabelsValue/LabelsValueService.cs) reads negative cash entries from the first UTC day of the month through the dashboard end date, inclusive. The dashboard’s rolling start date does not apply. [DashboardCashReads](../../../code/FinanceManager.Application/Dashboard/DashboardCashReads.cs) reuses the Expense distribution outflows when they cover that month for the same owner, reader and cutoff.
+
+The same classification rule as Savings rate excludes investment payments. A foreign payment uses the posting-day rate or the last available earlier quote, with a seven-day lookback before the month. [MoneyFlowRateCache](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowRateCache.cs) loads one series per pair. A payment with no usable rate is omitted. The overview lists affected codes in `LabelsSkippedCurrencies`, and the standalone endpoint uses the skipped-currencies header.
+
+Each converted payment rounds to cents once, with ties away from zero. Distinct labels receive equal whole-cent shares and any leftover cents go one each to the lowest label IDs. `GetLabelsValue` returns positive shares grouped by label, largest first. The unlabelled row has a null ID. `GetLabelPayments` repeats the allocation and fetches only the owner’s matching payment details on demand. The dialog shows the share and, for split payments, the full converted amount.
+
+Guest examples show the [desktop list](screenshots/money-by-label-third-light.png) and [phone list](screenshots/money-by-label-phone-dark.png).
 
 ### Net worth composition
 
@@ -43,7 +52,7 @@ flowchart LR
     SUM --> NW["Net worth, rounded to 2 dp"]
 ```
 
-Net worth and Closing balance value the owner's cash, accrued bond lots and quoted holdings in the settings currency on each valuation date. The [ledger walk](owner-ledger.md#read-path-positions-and-daily-series) carries balances across days without transactions. [MoneyFlowConversion](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) shares the request's daily rate series with Net cash flow. Minor units such as GBX convert via their major currency. A holding uses its latest native quote, so a USD fallback from another portfolio view cannot enter a total labelled PLN. Until the first quote, the existing remaining-cost estimate is already in the requested currency.
+Net worth and Closing balance value the owner's cash, accrued bond lots and quoted holdings in the settings currency on each valuation date. Single-day net worth requests rates starting seven days earlier for cash, bonds and quoted investments. Only the valuation day contributes amounts. Missing conversions still populate the series caller’s skipped currencies. The [ledger walk](owner-ledger.md#read-path-positions-and-daily-series) carries balances across days without transactions. [MoneyFlowConversion](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs) shares the request's daily rate series with Net cash flow. Minor units such as GBX convert via their major currency. A holding uses its latest native quote, so a USD fallback from another portfolio view cannot enter a total labelled PLN. Until the first quote, the existing remaining-cost estimate is already in the requested currency. A held bond with no usable rate is omitted from valuation and reported by name. Closing balance and net-worth series mark affected points as unpriced. The numeric net-worth responses report omitted bonds in the `X-Missing-Bonds` header.
 
 **Why the change in Closing balance can differ from Net cash flow.** Holding 10 USD at 4 PLN per USD adds 40 PLN to the balance. If the rate moves to 5, the same holding is worth 50 PLN. Closing balance rises by 10 PLN with zero cash flow. Interest and market price movements can also change the balance.
 
@@ -71,7 +80,13 @@ flowchart TB
 
 The resolved classification is the most frequent spending-necessity value across the entry's labels; a tie resolves to none, so such an outflow counts as spending ([FinancialLabelClassificationCatalog.cs](../../../code/FinanceManager.Domain/Labels/Entities/FinancialLabelClassificationCatalog.cs)).
 
-The investment rate uses the same Salary label for income, but its outflow side is signed trade amounts: buys add quantity × price + fee, sells subtract quantity × price and add the fee, each at trade-date FX. In the net cash flow, a bond purchase counts its unit value and a sale or redemption the accrued value paid out ([PooledBondSales.cs](../../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondSales.cs)); where the payout cannot be determined it counts the principal. Inflow, outflow and net cash flow convert every cash and bond flow into the requested currency at its posting-date rate ([MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs), rates carried across non-publishing days, minor quote units through their major currency, each series loaded once per request and shared by the cash and bond legs through [MoneyFlowRateCache.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowRateCache.cs)), so a purchase funded from cash in the same currency nets to zero; a currency with no rate in the range is left out and logged. Bond capital counts principal only. The paycheck estimator values pooled bond positions (in their own currency, no FX) plus pooled investments in the requested currency. Both it and the investment rate sum salary as stored, without FX.
+The Assets card **How much you invest** calls [GetMonthlyInvesting](../../../code/FinanceManager.Api/Features/MoneyFlow/Controllers/MoneyFlowController.cs) for the signed-in owner. [MonthlyInvestingService](../../../code/FinanceManager.Application/MoneyFlow/InvestmentRate/MonthlyInvestingService.cs) groups priced purchases less sales, including fees, and signed bond units at face value by UTC posting month. Interest, capitalisation and unpriced movements add no principal. The service uses one FX range per major currency with a seven-day lead-in. It skips and names currencies without a rate on or before the posting day.
+
+The twelve months end with this month to date. The average includes gaps and negative months from the later of the first investment and the window start. The streak counts consecutive positive months shown, ignoring the current month only while it has no activity. An empty window produces an empty card. The card needs no salary. The existing salary-based rate API remains available to older clients.
+
+The investment rate uses the same Salary label for income, but its outflow side is signed trade amounts: buys add quantity × price + fee, sells subtract quantity × price and add the fee, each at trade-date FX. In the net cash flow, a bond purchase counts its unit value and a sale or redemption the accrued value paid out ([PooledBondSales.cs](../../../code/FinanceManager.Application/Transactions/Bonds/Valuation/PooledBondSales.cs)); where the payout cannot be determined it counts the principal. Inflow, outflow and net cash flow convert every cash and bond flow into the requested currency at its posting-date rate ([MoneyFlowConversion.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowConversion.cs), rates carried across non-publishing days, minor quote units through their major currency, each series loaded once per request and shared by the cash and bond legs through [MoneyFlowRateCache.cs](../../../code/FinanceManager.Application/MoneyFlow/Balances/MoneyFlowRateCache.cs)), so a purchase funded from cash in the same currency nets to zero; a currency with no rate in the range is left out and logged. Bond capital counts principal only. The investment rate sums salary as stored.
+
+The [paycheck estimator](../../../code/FinanceManager.Application/MoneyFlow/InvestmentPaycheck/InvestmentPaycheckEstimatorService.cs) values the owner's bonds on the valuation day and converts each Salary entry on its posting day. They share one FX range per currency covering the completed months (default three, capped at 120), a week of prior quotes and the valuation day. A later quote cannot backfill a missing earlier rate. The investment balance reads the same week of prior quotes, so the last known rate values foreign holdings until today's rate is published; holdings without any rate in that week are excluded. The response names omitted currencies or unknown ids and averages only months with converted salary entries. The Assets card calculates each monthly payout locally from the returned portfolio total. See `InvestmentPaycheckEstimatorServiceTests` and `AssetsControllerTests`.
 
 The dashboard's What you keep card shows this split for the current month and for the last 12 months. The longer period starts at the first month with a salary, is named after the months it covers, and leaves out months without a salary.
 
@@ -227,9 +242,9 @@ Income and all other series never see the older charges.
 ## Tests that prove it
 
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
-- `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
+- `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `MonthlyInvestingServiceTests`, `MonthlyInvestingCardTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
 - `ForecastTimelineTests`, `CashFlowForecastPageTests`, `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SimilarMerchantsTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
 
 ## Detailed rules
 
-The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabelTotals` (one grouped SQL sum per label, for the labels value card), `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from about 37 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.
+The money-flow services read the owner's cash through `ICashTransactionReader` instead of accounts: `GetLabeledEntries` (entries with their label ids, optionally filtered to outflows or one label, with an explicit `endInclusive` so no tick arithmetic is needed on PostgreSQL) and `GetRecurringCandidates` (non-zero entries with description, contractor, currency code and entry id). Savings rate, expense distribution and essential spending resolve classifications from the shared label catalog; the investment rate and the paycheck estimator's salary average select entries by the `Salary` label only (the investment rate takes its investment side from trades). Entries carry label ids only. Recurring-payment detection reads its candidates (non-zero entries from about 37 months before the as-of date) once per call, and the cash-flow forecast seeds its balance by walking the whole pooled cash ledger with `OwnerLedgerWalk`; neither is limited to a former account. `RecurringTransactionEntryReference` carries only the entry id; the browser client does not load these entries. `UserPlanVerifier` limits only the entry count (cash, bond and trades, each counted by the owner key in grouped SQL); plan levels no longer cap accounts, and the account endpoints have no cap. The administration total tracked money values each user's pooled cash and bond positions plus their pooled investments; the accounts-count metric is gone.

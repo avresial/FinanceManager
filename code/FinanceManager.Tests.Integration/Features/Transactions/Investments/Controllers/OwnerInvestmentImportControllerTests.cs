@@ -2,9 +2,14 @@ using FinanceManager.Application.Assets.Discovery;
 using FinanceManager.Application.Identity.Users;
 using FinanceManager.Application.Transactions.Import;
 using FinanceManager.Application.Transactions.Investments;
+using FinanceManager.Components.Features.Dashboard.Models;
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Assets.Discovery;
 using FinanceManager.Domain.Assets.Entities;
+using FinanceManager.Domain.Assets.Services;
+using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Transactions.Import;
@@ -44,6 +49,60 @@ public class OwnerInvestmentImportControllerTests(OptionsProvider optionsProvide
             .ReturnsAsync(Array.Empty<InstrumentDiscoveryResultDto>());
         services.RemoveAll<IInvestmentInstrumentDiscoveryService>();
         services.AddSingleton(_discovery.Object);
+        var prices = new Mock<IInvestmentPriceProvider>();
+        prices.Setup(x => x.GetPriceInTargetCurrencyAsync(_listing, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(150m);
+        services.RemoveAll<IInvestmentPriceProvider>();
+        services.AddSingleton(prices.Object);
+    }
+
+    [Fact]
+    public async Task ReimportAfterHistoryRecoversPriceOffersReviewWithoutDuplicatingOrMatchingAnotherOwner()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await SeedOwnerAsync(_owner, ct);
+        var db = _database!.Context;
+        db.AssetListings.Add(new AssetListing
+        {
+            Id = _listing,
+            Asset = new Asset { Name = "CSV test ETF", Type = AssetType.ETF },
+            Ticker = "FMCSV",
+            ExchangeMic = "XNAS",
+            ExchangeName = "Nasdaq",
+            TradingCurrency = "USD"
+        });
+        db.InvestmentTransactions.Add(new InvestmentTransaction
+        {
+            UserId = _other,
+            AssetListingId = _listing,
+            TradeDate = _date,
+            Currency = "USD",
+            Type = InvestmentTransactionType.Buy,
+            UnitPrice = 120m,
+            Quantity = 1.5m
+        });
+        await db.SaveChangesAsync(ct);
+        Authorize($"investment-import-owner-{_owner}", _owner, UserRole.User);
+        var row = SampleRow(2, $"listing:{_listing}") with { UnitPrice = 0m };
+
+        async Task<InvestmentImportJobStatus> ImportAsync()
+        {
+            using var response = await Client.PostAsJsonAsync(_import, new[] { row }, ct);
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            return await WaitForJobAsync(Assert.IsType<Uri>(response.Headers.Location), ct);
+        }
+
+        Assert.Equal(1, (await ImportAsync()).Imported);
+        Assert.Equal(1, (await ImportAsync()).ExactMatches);
+        var day = _date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        await new TransactionLogHttpClient(Client).GetItemsPage(_owner, new TransactionLogQuery(day.AddDays(-1), day.AddDays(1), 10), ct);
+        var owned = db.InvestmentTransactions.AsNoTracking().Where(x => x.UserId == _owner);
+        Assert.Equal(150m, (await owned.SingleAsync(ct)).UnitPrice);
+
+        var review = await ImportAsync();
+        Assert.Equal(0, review.Imported);
+        Assert.Equal(1, Assert.Single(review.Conflicts).ExistingOccurrences);
+        Assert.Equal(150m, (await owned.SingleAsync(ct)).UnitPrice);
     }
 
     [Fact]

@@ -74,7 +74,7 @@
                                                 EndDateTime="@DisplayEndDate" Model="@ClosingBalanceModel" />
                     break;
                 case DashboardCards.Labels:
-                    <FinancialLabelsListCard Height="@DashboardCardGrid.CardHeight" StartDateTime="@DisplayStartDate"
+                    <FinancialLabelsListCard Height="@DashboardCardGrid.CardHeight"
                                              EndDateTime="@DisplayEndDate" Model="@LabelsModel" />
                     break;
                 case DashboardCards.Assets:
@@ -89,11 +89,8 @@
                     <ExpenseDistributionOverviewCard Height="@DashboardCardGrid.CardHeight" StartDateTime="@DisplayStartDate"
                                                      EndDateTime="@DisplayEndDate" Model="@ExpenseModel" />
                     break;
-                case DashboardCards.Insights:
-                    <FinancialInsightsCarousel Height="@DashboardCardGrid.CardHeight" Count="3" />
-                    break;
-                case DashboardCards.FinancialAlerts:
-                    <FinancialAlertsCard Height="@DashboardCardGrid.CardHeight" />
+                case DashboardCards.WorthALook:
+                    <WorthALookCard Height="@DashboardCardGrid.CardHeight" />
                     break;
                 case DashboardCards.RecurringTransactions:
                     <RecurringTransactionDetectorCard Height="@DashboardCardGrid.CardHeight" />

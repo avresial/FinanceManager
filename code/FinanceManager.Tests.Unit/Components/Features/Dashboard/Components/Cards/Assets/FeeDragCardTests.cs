@@ -11,65 +11,113 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using MudBlazor.Services;
-using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Dashboard.Components.Cards.Assets;
 
 [Trait("Category", "Unit")]
-public class FeeDragCardTests
+public sealed class FeeDragCardTests : IAsyncDisposable
 {
+    private readonly List<BunitContext> _contexts = [];
     private static readonly DateTime _asOf = new(2026, 9, 15, 0, 0, 0, DateTimeKind.Utc);
-    private static readonly string _key = $"fee-drag:1:{DefaultCurrency.PLN.Id}";
+    private static readonly string _key = $"fee-drag:v3:1:{DefaultCurrency.PLN.Id}";
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(30);
     private readonly Mock<ISnapshotService> _snapshots = new();
 
-    [Fact]
-    public async Task PopulatedCard_RendersAnnualFeeMissingTerAndFixedHorizons()
+    public async ValueTask DisposeAsync()
     {
-        await using var context = CreateContext(new FeeDragHandler());
-        var cut = context.Render<FeeDragCard>();
-        cut.Instance.Analysis = new FeeDragAnalysisResult
-        {
-            TotalHoldingsValue = 100_000m,
-            MissingTerHoldingsValue = 20_000m,
-            MissingTerCount = 1,
-            TotalHoldingsCount = 3,
-            AnnualFeeCost = 250m,
-            WeightedExpenseRatio = 0.0025m,
-        };
-        cut.Render();
-
-        Assert.Contains(250m.ToString("N2", CultureInfo.CurrentCulture), cut.Find("[data-testid='fee-drag-annual-fee']").TextContent);
-        Assert.Contains("Expense ratio not set", cut.Find("[data-testid='fee-drag-missing-ter']").TextContent);
-        Assert.NotNull(cut.Find("[data-testid='fee-drag-projection-10']"));
-        Assert.NotNull(cut.Find("[data-testid='fee-drag-projection-20']"));
-        Assert.NotNull(cut.Find("[data-testid='fee-drag-projection-30']"));
-        Assert.Contains($"Avg TER {FeeDragCard.FormatPercentage(0.0025m)}", cut.Markup);
+        foreach (var context in _contexts)
+            await context.DisposeAsync();
     }
 
     [Fact]
-    public async Task ReturnRate_IsClampedAndRecalculatesProjections()
+    public void Model_OrdersMostExpensiveFirstAndSumsThirtyYearLossPerFund()
     {
-        await using var context = CreateContext(new FeeDragHandler());
-        var cut = context.Render<FeeDragCard>();
-        cut.Instance.Analysis = new FeeDragAnalysisResult
+        var model = FeeDragCardModel.From(new FeeDragAnalysisResult
         {
-            TotalHoldingsValue = 100_000m,
-            TotalHoldingsCount = 1,
-            WeightedExpenseRatio = 0.005m,
-        };
-        cut.Instance.OnReturnRateChanged(0.02m);
-        Assert.Equal(0m, cut.Instance.Analysis!.AssumedAnnualReturnRate);
-        var initial = cut.Instance.ComputedProjections[0].CumulativeFeeCost;
+            AnnualFeeCost = 70m,
+            Holdings =
+            [
+                Holding(1, "Unknown", 5_000m, null),
+                Holding(2, "Cheap", 10_000m, 0.001m),
+                Holding(3, "Dear", 10_000m, 0.006m),
+            ],
+        });
 
-        cut.Instance.OnReturnRateChanged(0.50m);
-        Assert.Equal(0.10m, cut.Instance.AssumedAnnualReturnRate);
-        Assert.NotEqual(initial, cut.Instance.ComputedProjections[0].CumulativeFeeCost);
+        Assert.Equal(["Dear", "Cheap", "Unknown"], model.Funds.Select(fund => fund.Name));
+        Assert.Equal(70m, model.AnnualFee);
+        var expected = 10_000 * (Math.Pow(1.07, 30) - Math.Pow(1.069, 30))
+            + 10_000 * (Math.Pow(1.07, 30) - Math.Pow(1.064, 30));
+        Assert.InRange(model.MissingAfterYears, (decimal)expected - 0.01m, (decimal)expected + 0.01m);
+    }
 
-        cut.Instance.OnReturnRateChanged(-0.50m);
-        Assert.Equal(-0.10m, cut.Instance.AssumedAnnualReturnRate);
+    [Fact]
+    public async Task FundWithoutFee_IsNamedAndLeftOutOfTotals()
+    {
+        var cut = await RenderAnalysis(new FeeDragAnalysisResult
+        {
+            AnnualFeeCost = 20m,
+            Holdings = [Holding(1, "Mystery", 5_000m, null), Holding(2, "Known", 10_000m, 0.002m)],
+        });
+
+        var rows = cut.FindAll("[data-testid='fee-drag-fund']");
+        Assert.Contains("Known", rows[0].TextContent);
+        Assert.Contains("0.20% a year", rows[0].TextContent);
+        Assert.Contains("Mystery", rows[1].TextContent);
+        Assert.Contains("Fee unknown", rows[1].TextContent);
+        Assert.Contains("20.00", cut.Find("[data-testid='fee-drag-annual-fee']").TextContent);
+        var note = cut.Find("[data-testid='fee-drag-note']").TextContent;
+        Assert.Contains("fixed 7% growth", note);
+        Assert.Contains("Leaves out 1 fund with no known fee.", note);
+        Assert.Contains("Broker fees are not counted.", note);
+        Assert.Empty(cut.FindAll("input"));
+    }
+
+    [Fact]
+    public async Task OnePriceMissing_ListsFundAfterKnownCostsAndExplainsTotals()
+    {
+        var cut = await RenderAnalysis(new FeeDragAnalysisResult
+        {
+            AnnualFeeCost = 20m,
+            Holdings = [Holding(1, "Absent", null, 0.01m), Holding(2, "Known", 10_000m, 0.002m), Holding(3, "Free", 100m, 0m)],
+        });
+
+        var rows = cut.FindAll("[data-testid='fee-drag-fund']");
+        Assert.Contains("Known", rows[0].TextContent);
+        Assert.Contains("Free", rows[1].TextContent);
+        Assert.Contains("Absent", rows[2].TextContent);
+        Assert.Contains("Price missing", rows[2].TextContent);
+        Assert.Contains("Leaves out 1 fund with no price.", cut.Find("[data-testid='fee-drag-note']").TextContent);
+        Assert.Equal(20m, cut.Instance.Model!.AnnualFee);
+        Assert.Equal(4_154.86m, cut.Instance.Model.MissingAfterYears);
+    }
+
+    [Fact]
+    public async Task AllPricesMissing_ListsFundsWithoutTotals()
+    {
+        var cut = await RenderAnalysis(new FeeDragAnalysisResult
+        {
+            Holdings = [Holding(1, "Alpha", null, 0.01m), Holding(2, "Beta", null, null)],
+        });
+
+        var rows = cut.FindAll("[data-testid='fee-drag-fund']");
+        Assert.Contains("Alpha", rows[0].TextContent);
+        Assert.Contains("Beta", rows[1].TextContent);
+        Assert.All(rows, row => Assert.Contains("Price missing", row.TextContent));
+        Assert.Empty(cut.FindAll("[data-testid='fee-drag-empty'], [data-testid='fee-drag-annual-fee'], [data-testid='fee-drag-long-term']"));
+        Assert.Contains("no price", cut.Find("[data-testid='fee-drag-note']").TextContent);
+    }
+
+    [Fact]
+    public async Task NoKnownFee_ShowsNoTotals()
+    {
+        var cut = await RenderAnalysis(new FeeDragAnalysisResult { Holdings = [Holding(1, "Mystery", 5_000m, null)] });
+
+        Assert.NotNull(cut.Find("[data-testid='fee-drag-unknown']"));
+        Assert.Empty(cut.FindAll("[data-testid='fee-drag-annual-fee']"));
+        Assert.Empty(cut.FindAll("[data-testid='fee-drag-long-term']"));
+        Assert.Contains("Mystery", cut.Find("[data-testid='fee-drag-fund']").TextContent);
     }
 
     [Fact]
@@ -78,9 +126,10 @@ public class FeeDragCardTests
         await using var context = CreateContext(new FeeDragHandler());
         var cut = context.Render<FeeDragCard>();
 
-        AssertPhoneAutoHeight(cut);
+        var card = cut.Find("[data-testid='fee-drag-card']");
+        Assert.Contains("fm-phone-auto-height", card.ClassList);
+        Assert.Contains("height:390px", card.GetAttribute("style"));
         Assert.NotNull(cut.Find("[data-testid='fee-drag-empty']"));
-        Assert.Contains("No ETF holdings found", cut.Markup);
     }
 
     [Fact]
@@ -99,13 +148,6 @@ public class FeeDragCardTests
         Assert.Empty(cut.FindAll("[data-testid='fee-drag-empty']"));
     }
 
-    private static void AssertPhoneAutoHeight(IRenderedComponent<FeeDragCard> cut)
-    {
-        var card = cut.Find("[data-testid='fee-drag-card']");
-        Assert.Contains("fm-phone-auto-height", card.ClassList);
-        Assert.Contains("height:360px", card.GetAttribute("style"));
-    }
-
     [Fact]
     public async Task AsOfDateChange_ReloadsOnceAndIgnoresStaleResponse()
     {
@@ -120,7 +162,7 @@ public class FeeDragCardTests
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Count), _timeout);
 
         handler.Complete(1, Analysis(200m));
-        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Analysis?.AnnualFeeCost), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Model?.AnnualFee), _timeout);
 
         cut.Render(parameters => parameters.Add(component => component.AsOfDate, secondDate));
         Assert.Equal(2, handler.Count);
@@ -128,10 +170,10 @@ public class FeeDragCardTests
         handler.Complete(0, Analysis(100m));
         await Drain(cut);
 
-        Assert.Equal(200m, cut.Instance.Analysis?.AnnualFeeCost);
+        Assert.Equal(200m, cut.Instance.Model?.AnnualFee);
         Assert.Empty(cut.FindAll("[data-testid='fee-drag-error']"));
-        _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s => s.Analysis.AnnualFeeCost == 100m)), Times.Never);
-        _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s => s.Analysis.AnnualFeeCost == 200m && s.AsOfDate == secondDate)), Times.Once);
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s => s.Model.AnnualFee == 100m)), Times.Never);
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s => s.Model.AnnualFee == 200m && s.AsOfDate == secondDate)), Times.Once);
     }
 
     [Fact]
@@ -142,11 +184,11 @@ public class FeeDragCardTests
         await using var context = CreateContext(handler, User());
 
         var first = Render(context);
-        first.WaitForAssertion(() => Assert.Equal(100m, first.Instance.Analysis?.AnnualFeeCost), _timeout);
+        first.WaitForAssertion(() => Assert.Equal(100m, first.Instance.Model?.AnnualFee), _timeout);
         Assert.Equal(1, handler.Count);
-        Assert.Contains("fee-drag-annual-fee", first.Markup);
+        Assert.NotNull(first.Find("[data-testid='fee-drag-annual-fee']"));
         Assert.Empty(first.FindAll("[data-testid='fee-drag-loading']"));
-        Assert.Contains("PLN", first.Find(".fee-drag-card__hero-currency").TextContent);
+        Assert.Contains("PLN", first.Find("[data-testid='fee-drag-annual-fee']").TextContent);
 
         handler.Complete(0, Analysis(100m));
         await Drain(first);
@@ -154,24 +196,22 @@ public class FeeDragCardTests
 
         var second = Render(context);
         second.WaitForAssertion(() => Assert.Equal(2, handler.Count), _timeout);
-        Assert.Equal(100m, second.Instance.Analysis?.AnnualFeeCost);
+        Assert.Equal(100m, second.Instance.Model?.AnnualFee);
         handler.Complete(1, Analysis(100m));
         await Drain(second);
     }
 
     [Fact]
-    public async Task EqualAnalysis_DoesNotWrite_EvenWithDifferentServerProjectionsAndRate()
+    public async Task EqualAnalysis_DoesNotWrite()
     {
         Stored(100m);
         var handler = new FeeDragHandler();
         await using var context = CreateContext(handler, User());
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
+        Assert.Contains("assumedAnnualReturnRate=0.07", handler.Requests[0]);
 
-        var fresh = Analysis(100m);
-        fresh.AssumedAnnualReturnRate = 0.07m;
-        fresh.Projections = [new FeeDragProjection { Years = 10, CumulativeFeeCost = 5m }];
-        handler.Complete(0, fresh);
+        handler.Complete(0, Analysis(100m));
         await Drain(cut);
 
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FeeDragSnapshot>()), Times.Never);
@@ -187,43 +227,13 @@ public class FeeDragCardTests
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
 
         var fresh = Analysis(300m);
-        fresh.Projections = [new FeeDragProjection { Years = 10 }];
-        fresh.AssumedAnnualReturnRate = 0.07m;
         handler.Complete(0, fresh);
-        cut.WaitForAssertion(() => Assert.Equal(300m, cut.Instance.Analysis?.AnnualFeeCost), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(300m, cut.Instance.Model?.AnnualFee), _timeout);
         await Drain(cut);
 
         _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s =>
             s.UserId == 1 && s.CurrencyId == DefaultCurrency.PLN.Id && s.AsOfDate == _asOf
-            && s.Analysis.AnnualFeeCost == 300m && s.Analysis.Projections.Count == 0
-            && s.Analysis.AssumedAnnualReturnRate == 0m)), Times.Once);
-    }
-
-    [Fact]
-    public async Task SliderChange_NeverWritesOrFetches_AndLaterEqualRefreshIsUnchanged()
-    {
-        Stored(100m);
-        var handler = new FeeDragHandler();
-        await using var context = CreateContext(handler, User());
-        var cut = Render(context);
-        cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
-        handler.Complete(0, Analysis(100m));
-        await Drain(cut);
-
-        cut.Instance.OnReturnRateChanged(0.03m);
-        cut.Render();
-        Assert.Equal(1, handler.Count);
-        Assert.Equal(0m, cut.Instance.Analysis!.AssumedAnnualReturnRate);
-        _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FeeDragSnapshot>()), Times.Never);
-
-        var retry = cut.InvokeAsync(() => cut.Instance.LoadFeeDragDataAsync());
-        cut.WaitForAssertion(() => Assert.Equal(2, handler.Count), _timeout);
-        Assert.Contains("assumedAnnualReturnRate=0.07", handler.Requests[1]);
-        handler.Complete(1, Analysis(100m));
-        await retry;
-
-        Assert.Equal(0.03m, cut.Instance.AssumedAnnualReturnRate);
-        _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FeeDragSnapshot>()), Times.Never);
+            && s.Model.AnnualFee == 300m && s.Model.Funds.Count == 1)), Times.Once);
     }
 
     [Fact]
@@ -235,11 +245,11 @@ public class FeeDragCardTests
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
 
-        handler.Complete(0, new FeeDragAnalysisResult { TotalHoldingsCount = 0 });
+        handler.Complete(0, new FeeDragAnalysisResult());
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='fee-drag-empty']")), _timeout);
         await Drain(cut);
 
-        _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s => s.Analysis.TotalHoldingsCount == 0)), Times.Once);
+        _snapshots.Verify(x => x.SetAsync(_key, It.Is<FeeDragSnapshot>(s => s.Model.Funds.Count == 0)), Times.Once);
     }
 
     [Fact]
@@ -254,7 +264,7 @@ public class FeeDragCardTests
         handler.CompleteNull(0);
         await Drain(cut);
 
-        Assert.Equal(100m, cut.Instance.Analysis?.AnnualFeeCost);
+        Assert.Equal(100m, cut.Instance.Model?.AnnualFee);
         Assert.Empty(cut.FindAll("[data-testid='fee-drag-error']"));
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FeeDragSnapshot>()), Times.Never);
     }
@@ -279,7 +289,7 @@ public class FeeDragCardTests
         }, _timeout);
 
         if (stored)
-            Assert.Equal(100m, cut.Instance.Analysis?.AnnualFeeCost);
+            Assert.Equal(100m, cut.Instance.Model?.AnnualFee);
         _snapshots.Verify(x => x.SetAsync(It.IsAny<string>(), It.IsAny<FeeDragSnapshot>()), Times.Never);
     }
 
@@ -294,17 +304,17 @@ public class FeeDragCardTests
             UserId = userId,
             CurrencyId = currencyId == 0 ? DefaultCurrency.PLN.Id : currencyId,
             AsOfDate = _asOf.AddDays(dayOffset),
-            Analysis = Analysis(100m),
+            Model = FeeDragCardModel.From(Analysis(100m)),
         });
         var handler = new FeeDragHandler();
         await using var context = CreateContext(handler, User());
         var cut = Render(context);
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
 
-        Assert.Null(cut.Instance.Analysis);
+        Assert.Null(cut.Instance.Model);
         Assert.NotEmpty(cut.FindAll("[data-testid='fee-drag-loading']"));
         handler.Complete(0, Analysis(200m));
-        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Analysis?.AnnualFeeCost), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Model?.AnnualFee), _timeout);
         await Drain(cut);
     }
 
@@ -318,7 +328,7 @@ public class FeeDragCardTests
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
 
         handler.Complete(0, Analysis(200m));
-        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Analysis?.AnnualFeeCost), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Model?.AnnualFee), _timeout);
         _snapshots.Verify(x => x.RemoveAsync(_key), Times.Once);
         await Drain(cut);
     }
@@ -333,7 +343,7 @@ public class FeeDragCardTests
         cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
 
         handler.Complete(0, Analysis(200m));
-        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Analysis?.AnnualFeeCost), _timeout);
+        cut.WaitForAssertion(() => Assert.Equal(200m, cut.Instance.Model?.AnnualFee), _timeout);
         await Drain(cut);
         Assert.Empty(cut.FindAll("[data-testid='fee-drag-error']"));
     }
@@ -359,7 +369,7 @@ public class FeeDragCardTests
             UserId = 1,
             CurrencyId = DefaultCurrency.PLN.Id,
             AsOfDate = _asOf.AddHours(5),
-            Analysis = Analysis(annualFeeCost),
+            Model = FeeDragCardModel.From(Analysis(annualFeeCost)),
             FetchedAtUtc = _asOf.AddYears(-1),
         });
 
@@ -371,6 +381,29 @@ public class FeeDragCardTests
         TotalHoldingsCount = 1,
         Holdings = [new FeeDragHolding { ListingId = 1, Ticker = "VWCE", Name = "World", Value = 10_000m, ExpenseRatio = 0.002m, AnnualFeeCost = annualFeeCost }],
     };
+
+    private static FeeDragHolding Holding(long id, string name, decimal? value, decimal? ratio) => new()
+    {
+        ListingId = id,
+        Ticker = name,
+        Name = name,
+        Value = value,
+        ExpenseRatio = ratio,
+        AnnualFeeCost = (value ?? 0m) * (ratio ?? 0m),
+    };
+
+    private async Task<IRenderedComponent<FeeDragCard>> RenderAnalysis(FeeDragAnalysisResult analysis)
+    {
+        var handler = new FeeDragHandler();
+        var context = CreateContext(handler, User());
+        _contexts.Add(context);
+        var cut = Render(context);
+        cut.WaitForAssertion(() => Assert.Equal(1, handler.Count), _timeout);
+        handler.Complete(0, analysis);
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll("[data-testid='fee-drag-fund']")), _timeout);
+        await Drain(cut);
+        return cut;
+    }
 
     private static UserSession User(int userId = 1) => new()
     {

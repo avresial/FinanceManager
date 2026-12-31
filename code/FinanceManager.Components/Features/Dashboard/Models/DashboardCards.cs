@@ -18,8 +18,7 @@ public static class DashboardCards
     public const string Labels = "labels";
     public const string Assets = "assets";
     public const string Expenses = "expenses";
-    public const string Insights = "insights";
-    public const string FinancialAlerts = "financial-alerts";
+    public const string WorthALook = "worth-a-look";
     public const string RecurringTransactions = "recurring-transactions";
     public const string TransactionLog = "transaction-log";
     public const string CashFlowForecast = "cash-flow-forecast";
@@ -35,8 +34,7 @@ public static class DashboardCards
         new(Labels, "Money by label"),
         new(Assets, "Assets distribution"),
         new(Expenses, "Expense distribution"),
-        new(Insights, "Insights"),
-        new(FinancialAlerts, "Alerts"),
+        new(WorthALook, "Worth a look"),
         new(RecurringTransactions, "Subscriptions"),
         new(TransactionLog, "Transaction log"),
         new(CashFlowForecast, "Cash flow forecast"),

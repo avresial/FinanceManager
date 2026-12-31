@@ -1,164 +1,111 @@
-.fm-holdings-card,
-.fm-holdings-list,
-.fm-holding-item {
-    box-sizing: border-box;
-    max-width: 100%;
-    min-width: 0;
+.fm-holdings-sizer {
+    container-type: inline-size;
+}
+
+.fm-holdings-sizer ::deep .fm-holdings-card {
+    height: 100%;
+}
+
+.legend, .excluded, .detail, .identity small {
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+}
+
+.legend, .excluded {
+    padding: 0 16px 5px;
+}
+
+.dash {
+    display: inline-block;
+    width: 20px;
+    margin: 0 4px 3px 8px;
+    border-top: 1px dashed currentColor;
+}
+
+.prices {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.holding {
+    display: grid;
     width: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(45px, 1.15fr) minmax(65px, auto);
+    gap: 10px;
+    padding: 5px 16px;
+    align-items: center;
+    font-size: .85rem;
+    color: var(--mud-palette-text-primary);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
 }
 
-.fm-holdings-list {
-    display: flex;
-    flex-direction: column;
+.holding:hover {
+    background: var(--mud-palette-action-default-hover);
 }
 
-.fm-holding-item {
-    display: flex;
-    flex-direction: column;
+.holding[aria-pressed=true] {
+    background: var(--mud-palette-primary-hover);
+    box-shadow: inset 3px 0 var(--mud-palette-primary);
 }
 
-.fm-holding-header {
-    align-items: flex-start;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    justify-content: space-between;
+.holding:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.identity {
     min-width: 0;
+    text-align: left;
 }
 
-.fm-holding-title-group {
+.identity > * {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+svg {
+    height: 36px;
+    width: 100%;
+    fill: none;
+    stroke: var(--mud-palette-text-secondary);
+}
+
+path {
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.gain { color: var(--mud-palette-success); }
+.loss { color: var(--mud-palette-error); }
+
+.detail {
     display: flex;
-    flex: 1 1 10rem;
     flex-direction: column;
-    min-width: 0;
-}
-
-.fm-holding-ticker,
-.fm-holding-exchange,
-.fm-field-label,
-.fm-field-value {
+    justify-content: safe center;
+    overflow: auto;
+    flex: 0 0 56px;
+    padding: 4px 16px;
+    border-top: 1px solid var(--mud-palette-divider);
     overflow-wrap: anywhere;
 }
 
-.fm-holding-ticker {
-    font-weight: 600;
+.detail strong {
+    color: var(--mud-palette-text-primary);
 }
 
-.fm-holding-type-chip {
-    align-self: flex-start;
-    flex-shrink: 0;
-    margin: 0;
-}
+.worth { display: none; }
 
-.fm-holding-grid {
-    display: grid;
-    gap: 0.5rem;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    min-width: 0;
-    width: 100%;
-}
-
-.fm-holding-field {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-}
-
-.fm-holding-field ::deep .fm-not-priced {
-    align-self: flex-start;
-}
-
-.fm-holding-field ::deep .fm-unconverted-chip {
-    margin-left: 0;
-    margin-top: 2px;
-}
-
-.fm-field-label {
-    line-height: 1.2;
-    margin-bottom: 0.125rem;
-}
-
-.fm-field-value {
-    line-height: 1.3;
-}
-
-@media (max-width: 320px) {
-    .fm-holding-grid {
-        grid-template-columns: 1fr;
+@container (min-width: 840px) {
+    .holding {
+        grid-template-columns: minmax(0, 1fr) 2fr 175px 90px;
+        gap: 24px;
     }
-}
 
-.fm-holding-item + .fm-holding-item {
-    border-top: 1px solid var(--mud-palette-divider);
-}
-
-@media (max-width: 599.98px) {
-    .fm-holdings-compact > article:nth-child(n+4) {
-        display: none;
-    }
-    .fm-holding-header { align-items: center; }
-    .fm-holding-title-group { flex-direction: row; align-items: baseline; gap: .5rem; }
-}
-
-/* "Show all" on phones: the rows it adds fade in below the ones already there. */
-@media (max-width: 599.98px) and (prefers-reduced-motion: no-preference) {
-    .fm-holdings-list:not(.fm-holdings-compact) > article:nth-child(n+4) {
-        animation: fm-appear var(--fm-motion-appear) var(--fm-ease);
-    }
-}
-
-/* Wide screens keep the shared card height so a row of cards lines up; phones size to the content, up to that
-   height, so a short list does not leave a screen of blank card. */
-.fm-holdings-sizer--sized ::deep .fm-holdings-card {
-    height: var(--fm-card-height);
-}
-
-@media (max-width: 599.98px) {
-    .fm-holdings-sizer--sized ::deep .fm-holdings-card {
-        height: auto;
-        max-height: var(--fm-card-height);
-    }
-}
-
-.fm-holdings-sizer ::deep .fm-holdings-content {
-    flex: 1 1 auto;
-    min-height: 0;
-}
-
-/* The list scrolls inside a fixed-height card; the totals stay pinned so they are always visible. */
-.fm-holdings-totals {
-    --fm-holdings-fade: 1.5rem;
-    background: var(--mud-palette-surface);
-    border-top: 1px solid var(--mud-palette-divider);
-    bottom: 0;
-    /* With the row's own bottom padding this clears the fade, so the last row is unfaded at the scroll end. */
-    margin-top: calc(var(--fm-holdings-fade) / 2);
-    position: sticky;
-    z-index: 1;
-}
-
-/* Scroll cue: a row passing under the pinned totals fades into the card surface, in either theme. */
-.fm-holdings-totals::before {
-    background: linear-gradient(to bottom, transparent, var(--mud-palette-surface));
-    bottom: calc(100% + 1px); /* sit above the footer border, not over it */
-    content: "";
-    height: var(--fm-holdings-fade);
-    left: 0;
-    pointer-events: none;
-    position: absolute;
-    right: 0;
-}
-
-/* Where scroll-driven animations exist, the footer also casts a shadow while rows remain below it; it fades out at
-   the scroll end. A list that does not scroll has no active timeline, so it gets no shadow. */
-@supports (animation-timeline: scroll()) {
-    .fm-holdings-totals {
-        animation: fm-holdings-more-below linear both;
-        animation-timeline: scroll(nearest block);
-    }
-}
-
-@keyframes fm-holdings-more-below {
-    0%, 90% { box-shadow: 0 -6px 8px -4px rgba(0, 0, 0, 0.35); }
-    100% { box-shadow: none; }
+    .worth { display: block; }
 }

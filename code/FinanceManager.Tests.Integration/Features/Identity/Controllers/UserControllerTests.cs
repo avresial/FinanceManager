@@ -8,6 +8,7 @@ using FinanceManager.Domain.Identity.Commands;
 using FinanceManager.Domain.Identity.Dtos;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Exceptions;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Infrastructure.Persistence;
 using FinanceManager.Tests.Integration.Features.Administration.Controllers;
 using FinanceManager.Tests.Integration.Shared;
@@ -69,7 +70,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         // arrange: register once into the empty DB
         const string email = "dupe@example.com";
         AddUser cmd = new(email, "long-password", PricingLevel.Basic, "First", null);
-        Assert.True(await new UserHttpClient(Client).AddUser(cmd));
+        Assert.Equal(AddUserStatus.Created, (await new UserHttpClient(Client).AddUser(cmd)).Status);
 
         // act: register the same login again
         using var response = await Client.PostAsJsonAsync($"{Client.BaseAddress}api/User/Add", cmd, TestContext.Current.CancellationToken);
@@ -91,7 +92,7 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         var result = await userClient.AddUser(cmd);
 
         // assert
-        Assert.True(result);
+        Assert.Equal(AddUserStatus.Created, result.Status);
         var persisted = await _testDatabase!.Context.Users
             .FirstAsync(u => u.Login == email, TestContext.Current.CancellationToken);
         Assert.Equal("Happy", persisted.FirstName);
@@ -201,6 +202,18 @@ public class UserControllerTests(OptionsProvider optionsProvider) : ControllerTe
         var updatedPassword = (await _testDatabase.Context.Users.FirstAsync(u => u.Id == _testUserId, TestContext.Current.CancellationToken)).Password;
         Assert.True(originalPassword != updatedPassword);
         Assert.True(PasswordHash.Verify(cmd.Password, updatedPassword));
+    }
+
+    [Fact]
+    public async Task Add_RefusedEmailAndPassword_GivesTheClientTheReasonPerField()
+    {
+        AddUser cmd = new("not-an-email", "short", PricingLevel.Free);
+
+        var result = await new UserHttpClient(Client).AddUser(cmd);
+
+        Assert.Equal(AddUserStatus.Refused, result.Status);
+        Assert.Contains("UserName", result.EmailError);
+        Assert.Contains("Password", result.PasswordError);
     }
 
     [Theory]

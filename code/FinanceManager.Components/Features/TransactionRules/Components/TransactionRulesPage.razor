@@ -11,7 +11,7 @@
     </SectionContent>
 }
 
-<div @ref="_root" class="fm-rules fm-content-position fm-content-position--with-card">
+<div @ref="_root" class="fm-rules fm-content-position fm-content-position--with-card @_sideCard.CssClass(_openKey is not null)">
     <section class="fm-rules-list" aria-label="Rules">
         @if (HasTools)
         {

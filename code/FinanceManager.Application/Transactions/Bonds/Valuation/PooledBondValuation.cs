@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Transactions.Bonds.Entities;
+using FinanceManager.Domain.Transactions.Bonds.Valuation;
 using FinanceManager.Domain.Transactions.Shared;
 using FinanceManager.Domain.Transactions.Shared.Dtos;
 
@@ -14,6 +15,25 @@ namespace FinanceManager.Application.Transactions.Bonds.Valuation;
 internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly throughDate)
 {
     private readonly Dictionary<(int BondDetailsId, DateOnly AnchorDate, decimal Units), (Dictionary<DateOnly, decimal> Prices, DateOnly Through)> _histories = [];
+
+    private readonly Dictionary<int, bool> _hasReadableRates = [];
+    private readonly HashSet<(int BondDetailsId, DateOnly AnchorDate, decimal Units)> _failedHistories = [];
+
+    public static bool TryValueWithDetails(OwnerLedgerPosition position, DateOnly date, BondDetails details, out decimal value)
+    {
+        value = 0m;
+        if (!new BondRateSchedule(details).HasReadableRates) return false;
+
+        try
+        {
+            value = ValueWithDetails(position, date, details);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Values an isolated position when the caller already has its definition.</summary>
     public static decimal ValueWithDetails(OwnerLedgerPosition position, DateOnly date, BondDetails details) =>
@@ -48,10 +68,23 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     {
         try
         {
-            value = Price(position, date, keepHistory);
+            if (position.Value != 0m)
+            {
+                if (!_hasReadableRates.TryGetValue(position.PartitionId, out var hasRates))
+                    _hasReadableRates[position.PartitionId] = hasRates = new BondRateSchedule(context.GetDetails(position.PartitionId)).HasReadableRates;
+                if (!hasRates)
+                {
+                    value = 0m;
+                    return false;
+                }
+            }
+
+            value = keepHistory
+                ? position.RemainingLots().Sum(lot => PriceLot(position.PartitionId, lot.Date, lot.Units, date, keepHistory: true, tolerateLaterFailure: true))
+                : Price(position, date, keepHistory: false);
             return true;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException)
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or OverflowException)
         {
             value = 0m;
             return false;
@@ -64,28 +97,44 @@ internal sealed class PooledBondValuation(BondDashboardContext context, DateOnly
     /// </summary>
     public decimal ValueOn(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: true);
 
+    /// <summary>Values a position for one date without building a daily history. Pricing errors propagate as in <see cref="ValueOn"/>.</summary>
+    public decimal ValueOnDay(OwnerLedgerPosition position, DateOnly date) => Price(position, date, keepHistory: false);
+
     private decimal Price(OwnerLedgerPosition position, DateOnly date, bool keepHistory) =>
         position.RemainingLots().Sum(lot => PriceLot(position.PartitionId, lot.Date, lot.Units, date, keepHistory));
 
-    private decimal PriceLot(int id, DateOnly anchorDate, decimal units, DateOnly date, bool keepHistory) =>
-        context.GetOrComputePrice(id, anchorDate, units, date, () =>
+    private decimal PriceLot(int id, DateOnly anchorDate, decimal units, DateOnly date, bool keepHistory, bool tolerateLaterFailure = false) =>
+        context.GetOrComputePrice(id, anchorDate, units, date, (Valuation: this, KeepHistory: keepHistory, TolerateLaterFailure: tolerateLaterFailure),
+            static (state, bondId, anchor, count, day) =>
+                state.Valuation.ComputeLotPrice(bondId, anchor, count, day, state.KeepHistory, state.TolerateLaterFailure));
+
+    private decimal ComputeLotPrice(int id, DateOnly anchorDate, decimal units, DateOnly date, bool keepHistory, bool tolerateLaterFailure)
+    {
+        if (date < anchorDate) return 0m;
+
+        var details = context.GetDetails(id);
+        var key = (id, anchorDate, units);
+        var hasHistory = _histories.TryGetValue(key, out var history) && date <= history.Through;
+        if (!hasHistory && (!keepHistory || (tolerateLaterFailure && _failedHistories.Contains(key))))
+            return LotValue(anchorDate, units, date, details);
+
+        // Extend the history once when the requested day is beyond its end.
+        if (!hasHistory)
         {
-            if (date < anchorDate) return 0m;
-
-            var details = context.GetDetails(id);
-            var key = (id, anchorDate, units);
-            var hasHistory = _histories.TryGetValue(key, out var history) && date <= history.Through;
-            if (!hasHistory && !keepHistory)
-                return LotValue(anchorDate, units, date, details);
-
-            // A date beyond the history's last day extends it once; later calls up to that day reuse it.
-            if (!hasHistory)
+            var through = date > throughDate ? date : throughDate;
+            try
             {
-                var through = date > throughDate ? date : throughDate;
                 history = (BondEntry.GetPrice(anchorDate, units, through, details), through);
                 _histories[key] = history;
             }
+            catch (Exception ex) when (tolerateLaterFailure && ex is (FormatException or OverflowException))
+            {
+                // A rate used later in the range can fail without invalidating this day's value.
+                _failedHistories.Add(key);
+                return LotValue(anchorDate, units, date, details);
+            }
+        }
 
-            return history.Prices.GetValueOrDefault(date);
-        });
+        return history.Prices.GetValueOrDefault(date);
+    }
 }

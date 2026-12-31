@@ -1,118 +1,82 @@
-@namespace FinanceManager.Components.Features.Portfolio.Components
-@using FinanceManager.Components.Features.Portfolio.Models
-@using FinanceManager.Contracts.Transactions.Investments
-@using FinanceManager.Domain.Assets.Entities
+@using FinanceManager.Contracts.Portfolio
+@using FinanceManager.Components.Shared.Helpers
 
-@* The sizing hooks live on a plain wrapper: scoped CSS is stamped on markup elements, not on a child component's root. *@
-<div class="@(Height is null ? "fm-holdings-sizer" : "fm-holdings-sizer fm-holdings-sizer--sized")" style="@(Height is null ? null : $"--fm-card-height:{Height}")">
-<MudCard Outlined="true" Class="fm-holdings-card rounded-lg d-flex flex-column">
-    <CardHeader Title="Holdings" Subtitle="@Subtitle" InfoText="Open positions use their market value on the selected date. A holding without a quote uses its remaining cost basis. If the quote cannot be converted, the value uses the last trade price."
-                InfoAriaLabel="About holdings card" />
-    <MudCardContent Class="fm-holdings-content pa-0 overflow-y-auto">
+<div class="fm-holdings-sizer" style="height:@Height">
+    <MudCard Outlined="true" Class="fm-holdings-card rounded-lg d-flex flex-column h-100">
+        <CardHeader Title="Holdings" Subtitle="@Headline" InfoAriaLabel="About holdings card"
+                    InfoText="Weekly prices over 12 months. The dashed line marks average purchase cost including fees, or face value for bonds. Change compares the remaining holding with that line in your preferred currency. Gaps mean no usable price." />
         @if (IsLoading)
         {
             <MudSkeleton Height="120px" Class="mx-4" aria-label="Loading holdings" />
-        }
-        else if (HasError && Holdings.Count == 0)
-        {
-            <MudAlert Severity="Severity.Error" Class="ma-4" role="alert">Couldn't load holdings.
-                @if (OnRetry.HasDelegate) { <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="OnRetry">Retry</MudButton> }
-            </MudAlert>
-        }
-        else if (Holdings.Count == 0)
-        {
-            <MudAlert Severity="Severity.Info" Class="ma-4">No open holdings.</MudAlert>
-            <MudButton Href="/Transactions?dialog=add-entry&amp;kind=investment" Color="Color.Primary" Class="mx-4">Add trade</MudButton>
         }
         else
         {
             @if (HasError)
             {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mx-4 mb-2" role="alert">Couldn't refresh holdings.
-                    @if (OnRetry.HasDelegate) { <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="OnRetry">Retry</MudButton> }
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mx-4 mb-2" role="alert">
+                    @(Portfolio is null ? "Couldn't load holdings." : "Couldn't refresh holdings.")
+                    <MudButton Size="Size.Small" OnClick="OnRetry">Try again</MudButton>
                 </MudAlert>
             }
-            <div class="@($"fm-holdings-list {(_showAll ? "" : "fm-holdings-compact")}")" role="list" aria-label="Holdings">
-                @foreach (var holding in Holdings)
-                {
-                    <article class="fm-holding-item px-4 py-3" role="listitem" @key="holding.ListingId">
-                        <div class="fm-holding-header">
-                            <div class="fm-holding-title-group">
-                                <MudText Typo="Typo.subtitle2" Class="fm-holding-ticker">@holding.Ticker</MudText>
-                                <MudText Typo="Typo.caption" Class="fm-holding-exchange mud-text-secondary">
-                                    Exchange · @(string.IsNullOrWhiteSpace(holding.ExchangeName) ? "Not specified" : holding.ExchangeName)
-                                </MudText>
-                            </div>
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Default"
-                                     Class="fm-holding-type-chip">
-                                @FormatAssetType(holding.AssetType)
-                            </MudChip>
-                        </div>
-
-                        <div class="fm-holding-grid mt-2">
-                            <div class="fm-holding-field">
-                                <MudText Typo="Typo.overline" Color="Color.Default" Class="fm-field-label">Units</MudText>
-                                <MudText Typo="Typo.body2" Class="fm-field-value fm-tabular">@holding.Quantity.ToString("N4")</MudText>
-                            </div>
-                            <div class="fm-holding-field">
-                                <MudText Typo="Typo.overline" Color="Color.Default" Class="fm-field-label">Last trade price</MudText>
-                                <MudText Typo="Typo.body2" Class="fm-field-value fm-tabular">@MoneyFormatter.Format(holding.LatestPrice, holding.Currency)</MudText>
-                            </div>
-                            <div class="fm-holding-field">
-                                <MudText Typo="Typo.overline" Color="Color.Default" Class="fm-field-label">Current value</MudText>
-                                <MudText Typo="Typo.body2" Class="fm-field-value fm-tabular">@MoneyFormatter.Format(holding.Value, holding.Currency)</MudText>
-                                @if (!holding.IsPriced) { <NotPricedBadge Explanation="@Explain(holding)" /> }
-                            </div>
-                        </div>
-                    </article>
-
-                }
-            </div>
-            @if (Holdings.Count > 1)
+            @if (Portfolio is { Holdings.Count: 0 })
             {
-                <div class="fm-holdings-totals px-4 py-3" aria-label="Total value per currency">
-                    <MudText Typo="Typo.overline" Class="mud-text-secondary">Total value</MudText>
-                    <MudText Typo="Typo.body2" Class="fm-tabular">@string.Join(" · ", Totals)</MudText>
-                </div>
+                <MudText Class="mx-4 mud-text-secondary">No open holdings.</MudText>
+                <MudButton Href="/Transactions?dialog=add-entry&amp;kind=investment" Color="Color.Primary" Class="mx-4">Add trade</MudButton>
             }
-            @if (Holdings.Count > 3)
+            else if (Portfolio is not null)
             {
-                <div class="d-flex d-sm-none justify-center">
-                    <MudButton OnClick="@(() => _showAll = !_showAll)" Color="Color.Primary">
-                        @(_showAll ? "Show less" : $"Show all {Holdings.Count}")
-                    </MudButton>
+                <div class="legend mud-text-secondary">12 months <span class="dash"></span> Cost@(Portfolio.Holdings.Any(h => h.Kind == "Bond") ? " · Face value for bonds" : "")</div>
+                <div class="prices">
+                    @foreach (var row in Portfolio.Holdings)
+                    {
+                        var chart = Chart(row);
+                        var change = Change(row);
+                        <button type="button" class="holding" aria-pressed="@((_selected == row.Key).ToString().ToLowerInvariant())"
+                                @key="row.Key" @onclick="() => _selected = _selected == row.Key ? null : row.Key">
+                            <span class="identity" title="@row.Name">
+                                <strong>@row.Name</strong>
+                                <small>@(row.Ticker is null ? row.Kind : $"{row.Ticker} · {row.Kind}")</small>
+                            </span>
+                            <svg viewBox="0 0 208 40" preserveAspectRatio="none" aria-hidden="true">
+                                @if (chart.Baseline is string baseline)
+                                {
+                                    <line x1="0" x2="208" y1="@baseline" y2="@baseline" stroke-dasharray="4 3" vector-effect="non-scaling-stroke" />
+                                    @* An inset() clip is measured on the line's own box, not on the chart, so the split uses clip paths in chart units. *@
+                                    <clipPath id="@($"gain-{row.Key}")"><rect width="208" height="@chart.Split" /></clipPath>
+                                    <clipPath id="@($"loss-{row.Key}")"><rect width="208" height="40" y="@chart.Split" /></clipPath>
+                                    <path d="@chart.Path" class="gain" clip-path="@($"url(#gain-{row.Key})")" vector-effect="non-scaling-stroke" />
+                                    <path d="@chart.Path" class="loss" clip-path="@($"url(#loss-{row.Key})")" vector-effect="non-scaling-stroke" />
+                                }
+                                else
+                                {
+                                    <path d="@chart.Path" vector-effect="non-scaling-stroke" />
+                                }
+                            </svg>
+                            <span class="worth">@Worth(row)</span>
+                            <strong class="@(change > 0 ? "gain" : change < 0 ? "loss" : "")">@Percent(change)</strong>
+                        </button>
+                        @if (row.Exclusion is not null)
+                        {
+                            <div class="excluded mud-text-secondary">@row.Name left out · @row.Exclusion</div>
+                        }
+                    }
+                    @if (Portfolio.Omitted > 0)
+                    {
+                        <div class="excluded mud-text-secondary">@Portfolio.Omitted more holdings beyond the display limit</div>
+                    }
+                </div>
+                <div class="detail" aria-live="polite">
+                    @if (Portfolio.Holdings.FirstOrDefault(h => h.Key == _selected) is HoldingPricesDto selected)
+                    {
+                        <strong>@selected.Name · @Worth(selected)</strong>
+                        <span>@(selected.Kind == "Bond" ? "Face value" : "Cost") @(selected.Cost is decimal cost ? MoneyFormatter.Format(cost, Portfolio.Currency) : "—") · @selected.Units.ToString("0.#######") units</span>
+                    }
+                    else
+                    {
+                        <span>Select a holding for its value and cost</span>
+                    }
                 </div>
             }
         }
-    </MudCardContent>
-</MudCard>
+    </MudCard>
 </div>
-
-@code {
-    [Parameter, EditorRequired] public IReadOnlyList<InvestmentHoldingModel> Holdings { get; set; } = [];
-
-    /// <summary>Card height on wide screens; on phones it is only a ceiling so a short list does not leave blank space.</summary>
-    [Parameter] public string? Height { get; set; }
-    [Parameter] public bool IsLoading { get; set; }
-    [Parameter] public bool HasError { get; set; }
-    [Parameter] public EventCallback OnRetry { get; set; }
-    private bool _showAll;
-
-    private string? Subtitle => IsLoading ? "Loading open positions" : Holdings.Count == 0 ? null : Holdings.Count == 1 ? "1 open position" : $"{Holdings.Count} open positions";
-
-    // Native currencies are never converted into one figure, so each currency gets its own total.
-    private IEnumerable<string> Totals => Holdings.GroupBy(h => h.Currency, StringComparer.OrdinalIgnoreCase)
-        .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
-        .Select(g => MoneyFormatter.Format(g.Sum(h => h.Value), g.Key));
-
-    private static string Explain(InvestmentHoldingModel holding) => holding.ValueBasis == InvestmentHoldingValueBasis.PurchaseCost
-        ? "No market quote yet. The value is the remaining purchase cost."
-        : $"The price can't be converted to {holding.Currency}. The value is the open units times the last trade price.";
-
-    private static string FormatAssetType(AssetType type) => type switch
-    {
-        AssetType.MutualFund => "Mutual fund",
-        AssetType.ETF => "ETF",
-        _ => type.ToString()
-    };
-}

@@ -436,6 +436,33 @@ public class CashFlowForecastPageTests
     }
 
     [Fact]
+    public async Task Slider_UpdatesOnlyPaymentGroupsAffectedBySelection()
+    {
+        await using var context = CreateContext(new DeferredForecastHandler(), Snapshots(Payments()));
+        var cut = context.Render<CashFlowForecastPage>();
+        var regions = cut.FindComponents<ForecastSelectionRegion>();
+        var chart = Assert.Single(regions, region => region.FindAll(".fm-fc-days").Count == 1);
+        var october = regions.Where(region => region.FindAll("button[aria-label*='October']").Count > 0).ToArray();
+        Assert.Equal(2, october.Length);
+        var octoberRenderCounts = october.Select(region => region.RenderCount).ToArray();
+        var chartRenderCount = chart.RenderCount;
+
+        await Slider(cut).InputAsync("2");
+        Assert.Equal(4, cut.FindAll("button[aria-pressed='true']").Count);
+        Assert.Equal(octoberRenderCounts, october.Select(region => region.RenderCount));
+        Assert.Equal(chartRenderCount, chart.RenderCount);
+
+        await Slider(cut).InputAsync("32");
+        Assert.Equal(2, cut.FindAll("button[aria-pressed='true'][aria-label*='October']").Count);
+        Assert.Empty(cut.FindAll("button[aria-pressed='true'][aria-label*='September']"));
+        Assert.Single(cut.FindAll(".fm-fcrows-row--chosen"));
+
+        await Slider(cut).InputAsync("33");
+        Assert.Empty(cut.FindAll("button[aria-pressed='true'], .fm-fcrows-row--chosen"));
+        Assert.Equal(chartRenderCount, chart.RenderCount);
+    }
+
+    [Fact]
     public async Task ChosenDay_SurvivesARefreshButNotAnotherPeriod()
     {
         var handler = new DeferredForecastHandler();
@@ -447,7 +474,16 @@ public class CashFlowForecastPageTests
         var refreshed = Payments();
         refreshed.ExpectedTransactions[1].Description = "New rent";
         handler.Complete(refreshed);
-        cut.WaitForAssertion(() => Assert.Contains("New rent", cut.Find("[data-testid='forecast-day-payments']").TextContent));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("New rent", cut.Find("[data-testid='forecast-day-payments']").TextContent);
+            Assert.Equal(2, cut.FindAll("button[aria-pressed='true'][aria-label^='New rent']").Count);
+            Assert.Contains("New rent", cut.Find(".fm-fcrows-row--chosen span").TextContent);
+        });
+
+        await cut.Find(".fm-fclist-row[aria-label^='New rent']").ClickAsync(new());
+        Assert.Equal("Today, 16 Sep", Caption(cut));
+        await cut.FindAll(".fm-fc-days rect")[2].ClickAsync(new());
 
         var selection = ClickHorizon(context, 30);
         await handler.Started(30);

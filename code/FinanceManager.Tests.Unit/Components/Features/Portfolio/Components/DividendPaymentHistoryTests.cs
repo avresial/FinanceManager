@@ -2,9 +2,12 @@ using Bunit;
 using FinanceManager.Components.Features.Currencies.HttpClients;
 using FinanceManager.Components.Features.Portfolio.Components;
 using FinanceManager.Components.Features.Portfolio.HttpClients;
+using FinanceManager.Components.Features.Portfolio.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
+using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Domain.Portfolio.Dividends.Dtos;
 using FinanceManager.Tests.Unit.Components.Shared;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,7 +70,7 @@ public class DividendPaymentHistoryTests
 
         // Latest first: the August payment appears before the one in markup preceding it.
         Assert.True(cut.Markup.IndexOf("120.00 USD") < cut.Markup.IndexOf("85.00 USD"));
-        Assert.Equal(2, cut.FindAll("button[aria-label^='Actions for']").Count);
+        Assert.Equal(2, cut.FindAll("button[aria-label^='Edit dividend']").Count);
     }
 
     [Fact]
@@ -219,7 +222,7 @@ public class DividendPaymentHistoryTests
                         capturedRequest.PaymentDate, capturedRequest.Amount,
                         capturedRequest.Currency, capturedRequest.Notes)
                     : original;
-                return JsonResponse(new DividendPaymentPage([item], 1, 1, 20));
+                return JsonResponse(new DividendPaymentPage([item], 1, 1, 20, new(2026, item.Amount * 4, "PLN", 0)));
             }
 
             if (request.RequestUri!.AbsolutePath.EndsWith("/holdings", StringComparison.Ordinal))
@@ -239,9 +242,7 @@ public class DividendPaymentHistoryTests
 
         cut.WaitForAssertion(() => Assert.Contains("85.00 USD", cut.Markup));
 
-        var popovers = context.Render<MudPopoverProvider>();
-        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Actions for']").Click());
-        await cut.InvokeAsync(() => popovers.Find("[aria-label^='Edit dividend']").Click());
+        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Edit dividend']").Click());
 
         var cashField = cut.FindComponents<MudNumericField<decimal?>>()
             .Single(f => f.Instance.Label == "Cash received");
@@ -258,6 +259,7 @@ public class DividendPaymentHistoryTests
 
         Assert.NotNull(capturedRequest);
         Assert.Equal(42, capturedRequest!.AssetListingId);
+        Assert.Contains("800.00 PLN", cut.Find(".dividend-total").TextContent);
         Assert.Equal(200m, capturedRequest.Amount);
         Assert.Equal(new DateTime(2026, 9, 1), capturedRequest.PaymentDate.ToDateTime(TimeOnly.MinValue));
 
@@ -285,7 +287,7 @@ public class DividendPaymentHistoryTests
             if (request.Method == HttpMethod.Get &&
                 request.RequestUri!.AbsolutePath == "/api/dividends")
                 return JsonResponse(new DividendPaymentPage(
-                    deleted ? Array.Empty<DividendPaymentDto>() : [original], deleted ? 0 : 1, 1, 20));
+                    deleted ? Array.Empty<DividendPaymentDto>() : [original], deleted ? 0 : 1, 1, 20, new(2026, deleted ? 0 : 340, "PLN", 0)));
 
             if (request.RequestUri!.AbsolutePath.EndsWith("/holdings", StringComparison.Ordinal))
                 return JsonResponse(Array.Empty<DividendHoldingOption>());
@@ -304,9 +306,10 @@ public class DividendPaymentHistoryTests
 
         cut.WaitForAssertion(() => Assert.Contains("85.00 USD", cut.Markup));
 
-        var popovers = context.Render<MudPopoverProvider>();
-        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Actions for']").Click());
-        await cut.InvokeAsync(() => popovers.Find("[aria-label^='Delete dividend']").Click());
+        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Edit dividend']").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Delete").Click());
+        Assert.NotNull(cut.Find("[role=dialog]"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Confirm delete").Click());
 
         cut.WaitForAssertion(() => Assert.DoesNotContain("85.00 USD", cut.Markup));
         Assert.Equal("VWCE dividend deleted.", messages.Current?.Text);
@@ -317,6 +320,9 @@ public class DividendPaymentHistoryTests
 
         cut.WaitForAssertion(() => Assert.Equal(1, syncCount()));
         Assert.True(deleted);
+        cut.WaitForAssertion(() => Assert.Equal("0.00 PLN", cut.Find(".dividend-total strong").TextContent));
+        Mock.Get(context.Services.GetRequiredService<ISnapshotService>()).Verify(s => s.SetAsync("dividend-payments:v1:7:PLN",
+            It.Is<PortfolioCardSnapshot<DividendPaymentPage>>(x => x.Model.Items.Count == 0 && x.Model.YearTotal!.Amount == 0)), Times.Once);
         Assert.DoesNotContain("85.00 USD", cut.Markup);
     }
 
@@ -346,9 +352,10 @@ public class DividendPaymentHistoryTests
 
         cut.WaitForAssertion(() => Assert.Contains("85.00 USD", cut.Markup));
 
-        var popovers = context.Render<MudPopoverProvider>();
-        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Actions for']").Click());
-        await cut.InvokeAsync(() => popovers.Find("[aria-label^='Delete dividend']").Click());
+        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Edit dividend']").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Delete").Click());
+        Assert.NotNull(cut.Find("[role=dialog]"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Confirm delete").Click());
         cut.WaitForAssertion(() => Assert.DoesNotContain("85.00 USD", cut.Markup));
 
         await cut.InvokeAsync(context.Services.GetRequiredService<StatusMessages>().PressAsync);
@@ -374,9 +381,10 @@ public class DividendPaymentHistoryTests
         var messages = context.Services.GetRequiredService<StatusMessages>();
         var cut = context.Render<DividendPaymentHistory>(p => p.Add(x => x.DefaultCurrency, "PLN"));
         cut.WaitForAssertion(() => Assert.Contains("85.00 USD", cut.Markup));
-        var popovers = context.Render<MudPopoverProvider>();
-        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Actions for']").Click());
-        await cut.InvokeAsync(() => popovers.Find("[aria-label^='Delete dividend']").Click());
+        await cut.InvokeAsync(() => cut.Find("button[aria-label^='Edit dividend']").Click());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Delete").Click());
+        Assert.NotNull(cut.Find("[role=dialog]"));
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Confirm delete").Click());
 
         clock.Advance(StatusMessagesSetup.UndoTime);
 
@@ -410,19 +418,21 @@ public class DividendPaymentHistoryTests
     }
 
     [Fact]
-    public async Task FailedHoldingLoad_IsAnErrorRatherThanAnEmptyAccount()
+    public async Task LoadingThenFailure_OffersTryAgainAndReplacesErrorWithEmptyPage()
     {
-        var handler = new StubHttpHandler(request => Task.FromResult(
-            request.RequestUri!.AbsolutePath.EndsWith("/holdings", StringComparison.Ordinal)
-                ? new HttpResponseMessage(HttpStatusCode.Forbidden)
-                : request.RequestUri.AbsolutePath.EndsWith("/Currency/GetAll", StringComparison.Ordinal)
-                    ? JsonResponse(new[] { _pln })
-                    : JsonResponse(new DividendPaymentPage([], 0, 1, 20))));
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var attempts = 0;
+        var handler = new StubHttpHandler(_ => ++attempts == 1 ? pending.Task
+            : Task.FromResult(JsonResponse(new DividendPaymentPage([], 0, 1, 20))));
         await using var context = CreateBunitContext(handler);
         var cut = context.Render<DividendPaymentHistory>();
+        Assert.Contains("Loading dividend payments", cut.Markup);
+        pending.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         cut.WaitForAssertion(() => Assert.Contains("Could not load dividend payments", cut.Markup));
         Assert.DoesNotContain("No dividend payments yet", cut.Markup);
-        Assert.Contains("Retry", cut.Markup);
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Try again").Click());
+        cut.WaitForAssertion(() => Assert.Contains("No dividend payments yet", cut.Markup));
+        Assert.Equal(2, attempts);
     }
 
     [Theory]
@@ -538,7 +548,7 @@ public class DividendPaymentHistoryTests
         .Select(i => ((Microsoft.AspNetCore.Components.ElementReference)i.Arguments[0]!).Id)];
 
     [Fact]
-    public async Task Header_SumsEachCurrencySeparately_WhenEveryPaymentIsLoaded()
+    public async Task Header_UsesServerTotalEvenWithMorePagesAndReportsOmissions()
     {
         DividendPaymentDto[] payments =
         [
@@ -549,12 +559,35 @@ public class DividendPaymentHistoryTests
         var handler = new StubHttpHandler(request => Task.FromResult(
             request.RequestUri!.AbsolutePath.EndsWith("/holdings", StringComparison.Ordinal) ? JsonResponse(Array.Empty<DividendHoldingOption>())
             : request.RequestUri.AbsolutePath.EndsWith("/Currency/GetAll", StringComparison.Ordinal) ? JsonResponse(new[] { _pln })
-            : JsonResponse(new DividendPaymentPage(payments, 3, 1, 20))));
+            : JsonResponse(new DividendPaymentPage(payments, 33, 1, 20, new(2026, 105, "PLN", 1)))));
         await using var context = CreateBunitContext(handler);
 
         var cut = context.Render<DividendPaymentHistory>();
 
-        cut.WaitForAssertion(() => Assert.Equal("3 payments \u00B7 total 7.00 PLN \u00B7 15.50 USD", cut.Find(".fm-card-header-subtitle").TextContent.Trim()));
+        cut.WaitForAssertion(() => Assert.Contains("105.00 PLN", cut.Find(".dividend-total").TextContent));
+        Assert.Contains("1 payment excluded", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Snapshot_OnlyPaintsMatchingYearAndAlwaysRefreshes(bool current)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        await using var context = CreateBunitContext(new StubHttpHandler(_ => pending.Task));
+        var snapshots = Mock.Get(context.Services.GetRequiredService<ISnapshotService>());
+        const string key = "dividend-payments:v1:7:PLN";
+        var year = DateTime.UtcNow.Year;
+        snapshots.Setup(s => s.GetAsync<PortfolioCardSnapshot<DividendPaymentPage>>(key)).ReturnsAsync(new PortfolioCardSnapshot<DividendPaymentPage>
+        {
+            Scope = key,
+            Model = new([], 0, 1, 20, new(year - (current ? 0 : 1), 200, "PLN", 0))
+        });
+        var cut = context.Render<DividendPaymentHistory>(p => p.Add(x => x.DefaultCurrency, "PLN"));
+        Assert.Equal(current, cut.Markup.Contains("200.00 PLN", StringComparison.Ordinal));
+        pending.SetResult(JsonResponse(new DividendPaymentPage([], 0, 1, 20, new(year, 0, "PLN", 0))));
+        cut.WaitForAssertion(() => Assert.Equal("0.00 PLN", cut.Find(".dividend-total strong").TextContent));
+        cut.WaitForAssertion(() => snapshots.Verify(s => s.SetAsync(key, It.Is<PortfolioCardSnapshot<DividendPaymentPage>>(x => x.Model.YearTotal!.Amount == 0)), Times.Once));
     }
 
     private static StubHttpHandler HoldingsHandler(params DividendHoldingOption[] extra) => new(request => Task.FromResult(
@@ -588,7 +621,14 @@ public class DividendPaymentHistoryTests
         var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://localhost/") };
         context.Services.AddSingleton(new DividendPaymentHttpClient(httpClient));
         context.Services.AddSingleton(new CurrencyHttpClient(httpClient));
-        context.Services.AddSingleton(new TransactionDataSynchronizationService());
+        var login = new Mock<ILoginService>();
+        login.Setup(s => s.GetLoggedUser()).ReturnsAsync(new UserSession { UserId = 7, UserName = "owner", Password = "", UserRole = UserRole.User });
+        context.Services.AddSingleton(login.Object);
+        context.Services.AddSingleton(Mock.Of<ISnapshotService>());
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
+        context.Services.AddSingleton<TransactionsSnapshotStore>();
+        context.Services.AddSingleton<ITransactionsChangedHandler>(s => s.GetRequiredService<TransactionsSnapshotStore>());
+        context.Services.AddSingleton<TransactionDataSynchronizationService>();
 
         context.Services.AddSingleton<ILogger<DividendPaymentHistory>>(NullLogger<DividendPaymentHistory>.Instance);
         return context;

@@ -10,6 +10,9 @@ public interface IFinancialLabelsRepository
     Task LockForChange(CancellationToken cancellationToken = default);
     Task<int> GetCount(CancellationToken cancellationToken = default);
     IAsyncEnumerable<FinancialLabel> GetLabels(CancellationToken cancellationToken = default);
+    /// <summary>Loads the labels with these ids, with their classifications. Unknown ids are omitted.</summary>
+    Task<List<FinancialLabel>> GetLabelsByIds(int[] ids, CancellationToken cancellationToken = default);
+    Task<List<FinancialLabel>> GetPage(int index, int count, CancellationToken cancellationToken = default);
     Task<FinancialLabel> GetLabelsById(int id, CancellationToken cancellationToken = default);
     Task<bool> Add(string name, CancellationToken cancellationToken = default);
     Task<bool> Delete(int id, CancellationToken cancellationToken = default);

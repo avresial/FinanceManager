@@ -7,7 +7,7 @@ public interface IUserService
 {
     event Action<User>? OnUserChangeEvent;
 
-    Task<bool> AddUser(string login, string password, PricingLevel pricingLevel, string? firstName = null, string? lastName = null);
+    Task<AddUserResult> AddUser(string login, string password, PricingLevel pricingLevel, string? firstName = null, string? lastName = null);
     Task<User?> GetUser(int userId);
     Task<RecordCapacity?> GetRecordCapacity(int userId);
 

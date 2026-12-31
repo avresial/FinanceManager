@@ -37,6 +37,8 @@ public class TransactionLogPriceRecoveryTests(OptionsProvider optionsProvider) :
         _database = new TestDatabase();
         services.AddSingleton(_database.Context);
         services.RemoveAll<IInvestmentPriceProvider>();
+        _priceProvider.Setup(x => x.GetStoredPricesInTargetCurrencyAsync(It.IsAny<IReadOnlyCollection<(long, DateTime)>>(),
+            It.IsAny<Currency>(), It.IsAny<CancellationToken>())).ReturnsAsync(new Dictionary<(long, DateTime), decimal>());
         services.AddSingleton(_priceProvider.Object);
     }
 
@@ -95,6 +97,9 @@ public class TransactionLogPriceRecoveryTests(OptionsProvider optionsProvider) :
         var page = await ReadPage(1, ct);
 
         Assert.Equal(150m, PriceOf(page, 1));
+        _priceProvider.Verify(x => x.GetStoredPricesInTargetCurrencyAsync(
+            It.Is<IReadOnlyCollection<(long, DateTime)>>(requests => requests.Count == 1 && requests.Single().Equals(ValueTuple.Create(_listing, _day))),
+            It.Is<Currency>(c => c.ShortName == "PLN"), It.IsAny<CancellationToken>()), Times.Once);
         _priceProvider.Verify(x => x.GetPriceInTargetCurrencyAsync(_listing, It.Is<Currency>(c => c.ShortName == "PLN"), _day, It.IsAny<CancellationToken>()), Times.Once);
         _priceProvider.VerifyNoOtherCalls();
         Db.ChangeTracker.Clear();

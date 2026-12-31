@@ -34,6 +34,7 @@ internal static class Registration
                 .AddScoped<INetWorthService, NetWorthService>()
                 .AddScoped<ICashFlowForecastService, CashFlowForecastService>()
                 .AddScoped<ILabelsValueService, LabelsValueService>()
+                .AddScoped<MonthlyInvestingService>()
                 .AddScoped<IInvestmentRateService, InvestmentRateService>()
                 .AddScoped<ISavingsRateService, SavingsRateService>()
                 .AddScoped<ILiabilitiesService, LiabilitiesService>()

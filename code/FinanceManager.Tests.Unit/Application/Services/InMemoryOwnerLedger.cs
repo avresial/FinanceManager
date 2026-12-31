@@ -76,7 +76,7 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
             .Where(r => !outflowsOnly || r.ValueChange < 0)
             .Where(r => labelId is not int label || r.LabelIds.Contains(label))
             .OrderBy(r => r.PostingDate).ThenBy(r => r.EntryId)
-            .Select(r => new LabeledCashEntry(r.PartitionId, r.PostingDate, r.ValueChange, r.LabelIds))];
+            .Select(r => new LabeledCashEntry(r.PartitionId, r.PostingDate, r.ValueChange, r.LabelIds, r.EntryId))];
         return Task.FromResult(entries);
     }
 
@@ -89,10 +89,10 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         return Task.FromResult(candidates);
     }
 
-    public Task<IReadOnlyDictionary<long, decimal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
         Task.FromResult(RunningTotalsAfter(userId, entryIds));
 
-    public Task<IReadOnlyDictionary<long, decimal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetPositionsAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default) =>
         Task.FromResult(RunningTotalsAfter(userId, entryIds));
 
     Task<IReadOnlyList<CashLogEntry>> ICashTransactionReader.GetByIds(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct) =>
@@ -107,6 +107,9 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
 
     Task<IReadOnlyList<CashLogEntry>> ICashTransactionReader.GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
+
+    public Task<IReadOnlyList<CashLogEntry>> GetAlertHistory(int userId, OwnerHistoryQuery query,
+        IReadOnlyList<CashAlertOutflowFilter> filters, CancellationToken ct = default) => throw new NotSupportedException();
 
     Task<IReadOnlyList<BondLogEntry>> IBondTransactionReader.GetHistory(int userId, OwnerHistoryQuery query, CancellationToken ct) =>
         throw new NotSupportedException();
@@ -130,12 +133,12 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         throw new NotSupportedException();
 
     // The partition's sum over every row ordered at or before the entry (posting date, then entry id), as the readers compute it.
-    private IReadOnlyDictionary<long, decimal> RunningTotalsAfter(int userId, IReadOnlyCollection<long> entryIds)
+    private IReadOnlyDictionary<long, OwnerRunningTotal> RunningTotalsAfter(int userId, IReadOnlyCollection<long> entryIds)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);
-        return _rows.Where(r => entryIds.Contains(r.EntryId)).ToDictionary(r => r.EntryId, r => _rows
+        return _rows.Where(r => entryIds.Contains(r.EntryId)).ToDictionary(r => r.EntryId, r => new OwnerRunningTotal(r.PartitionId, r.PostingDate, r.ValueChange, _rows
             .Where(o => o.PartitionId == r.PartitionId && (o.PostingDate < r.PostingDate || o.PostingDate == r.PostingDate && o.EntryId <= r.EntryId))
-            .Sum(o => o.ValueChange));
+            .Sum(o => o.ValueChange)));
     }
 
     private static IReadOnlyList<OwnerLedgerPosition> Positions(IEnumerable<Row> rows) =>

@@ -26,6 +26,7 @@ public class InvestmentTradeImportServiceTests
     private readonly List<InvestmentTransaction> _existing = [];
     private readonly List<IReadOnlyList<CreateInvestmentTradeRequest>> _batches = [];
     private readonly List<CreateInvestmentTradeRequest> _saved = [];
+    private long _lastTradeId;
 
     public InvestmentTradeImportServiceTests()
     {
@@ -52,6 +53,190 @@ public class InvestmentTradeImportServiceTests
                     row.UnitPrice, row.Currency, row.TradeDate, row.Fee, row.Notes);
             });
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ZeroPriceReplayReviewsOnlyRecoveredOccurrences(int recovered)
+    {
+        for (var index = 0; index < 2; index++)
+        {
+            var trade = Existing();
+            trade.UnitPrice = index < recovered ? 100m : 0m;
+            _existing.Add(trade);
+        }
+
+        var result = await Service().ImportAsync(7, [Unpriced(2), Unpriced(3)], TestContext.Current.CancellationToken);
+
+        Assert.Empty(_saved);
+        Assert.Equal(2 - recovered, result.ExactMatches);
+        Assert.Equal(recovered, result.Conflicts.Count);
+        Assert.All(result.Conflicts, conflict => Assert.True(conflict.ExistingOccurrences > 0));
+    }
+
+    [Fact]
+    public async Task ExactPricedRowsTakePriorityAndEachRemainingTradeCoversOnlyOneOccurrence()
+    {
+        _existing.AddRange([Existing(), Existing()]);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2), Unpriced(3), Row(4)], ct);
+
+        Assert.Equal(1, review.ExactMatches);
+        Assert.Collection(review.Conflicts,
+            possible => Assert.Equal((2, 1), (possible.Trade.Row.RowNumber, possible.ExistingOccurrences)),
+            surplus => Assert.Equal((3, 0), (surplus.Trade.Row.RowNumber, surplus.ExistingOccurrences)));
+        Assert.Empty(_saved);
+
+        await service.ResolveAsync(7, review, new HashSet<int> { 3 }, ct);
+        Assert.Equal(0m, Assert.Single(_saved).UnitPrice);
+    }
+
+    [Fact]
+    public async Task ManualPriceIsPreservedAndSeparateTradesStillImport()
+    {
+        var trade = Existing();
+        trade.UnitPrice = 123m;
+        _existing.Add(trade);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2)], ct);
+        Assert.Single(review.Conflicts);
+        await service.ResolveAsync(7, review, new HashSet<int>(), ct);
+        Assert.Empty(_saved);
+        Assert.Equal(123m, trade.UnitPrice);
+
+        var separate = await service.ImportAsync(7, [Row(3), Unpriced(4) with { Fee = 1m },
+            Unpriced(5) with { Quantity = 3m }, Unpriced(6) with { Type = InvestmentTransactionTypeDto.Sell }], ct);
+        Assert.Equal(4, separate.Imported);
+    }
+
+    [Fact]
+    public async Task ResolveCountsNewOccurrencesEvenIfTheirPriceWasRecoveredDuringReview()
+    {
+        _existing.Add(Existing());
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Row(2), Unpriced(3)], ct);
+        Assert.Equal(0, Assert.Single(review.Conflicts).ExistingOccurrences);
+
+        _existing.Add(Existing());
+        await service.ResolveAsync(7, review, new HashSet<int> { 3 }, ct);
+        Assert.Empty(_saved);
+    }
+
+    [Fact]
+    public async Task TwoRecoveredTradesLeaveOneNewRowAndDoNotConsumeAnExplicitAddition()
+    {
+        _existing.AddRange([Existing(), Existing()]);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        StoreSavedTrades();
+        var review = await service.ImportAsync(7, [Unpriced(2), Unpriced(3), Unpriced(4), Row(5) with { UnitPrice = 90m }], ct);
+        Assert.Equal([2, 3], review.Conflicts.Select(x => x.Trade.Row.RowNumber));
+        Assert.Equal([0m, 90m], _saved.Select(x => x.UnitPrice));
+
+        var result = await service.ResolveAsync(7, review, new HashSet<int> { 2 }, ct);
+        Assert.Equal(3, result.Imported);
+    }
+
+    [Fact]
+    public async Task ResolveReservesNewExactMatchBeforeConsideringUnpricedRows()
+    {
+        _existing.Add(Existing());
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Row(2), Unpriced(3), Row(4)], ct);
+        _existing.Add(Existing());
+
+        await service.ResolveAsync(7, review, new HashSet<int> { 3, 4 }, ct);
+        Assert.Equal(0m, Assert.Single(_saved).UnitPrice);
+    }
+
+    [Fact]
+    public async Task ASavedTradeThatGetsItsPriceDuringReview_DoesNotStandForAnApprovedRow()
+    {
+        var unpriced = Existing();
+        unpriced.UnitPrice = 0m;
+        _existing.AddRange([Existing(), unpriced]);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Row(2), Row(3)], ct);
+        Assert.Equal(3, Assert.Single(review.Conflicts).Trade.Row.RowNumber);
+
+        unpriced.UnitPrice = 100m;
+        var result = await service.ResolveAsync(7, review, new HashSet<int> { 3 }, ct);
+
+        Assert.Equal((1, 0), (result.Imported, result.SkippedConflicts));
+    }
+
+    [Fact]
+    public async Task ATradeOfTheSameFileSavedWithoutConfirmation_DoesNotStandForAnApprovedRow()
+    {
+        _existing.Add(Existing());
+        StoreSavedTrades(includeUnconfirmed: true);
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2), Unpriced(3) with { Notes = "unconfirmed" }], ct);
+        Assert.True(review.SaveUnconfirmed);
+        Assert.Equal(2, Assert.Single(review.Conflicts).Trade.Row.RowNumber);
+
+        var result = await service.ResolveAsync(7, review, new HashSet<int> { 2 }, ct);
+
+        Assert.Equal((1, 0), (result.Imported, result.SkippedConflicts));
+    }
+
+    [Fact]
+    public async Task ATradeAddedWhileAnotherIsDeleted_StillStandsForAnApprovedRow()
+    {
+        _existing.Add(Existing());
+        var service = Service();
+        var ct = TestContext.Current.CancellationToken;
+        var review = await service.ImportAsync(7, [Unpriced(2)], ct);
+
+        _existing.Clear();
+        _existing.Add(Existing());
+        var result = await service.ResolveAsync(7, review, new HashSet<int> { 2 }, ct);
+
+        Assert.Empty(_saved);
+        Assert.Equal(1, result.SkippedConflicts);
+    }
+
+    [Fact]
+    public async Task WhenTheSavedTradesCannotBeReadAgain_TheImportReportsWhatItSavedAndWarns()
+    {
+        _trades.SetupSequence(x => x.GetByUser(7, It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Existing()])
+            .ThrowsAsync(new TimeoutException());
+
+        var review = await Service().ImportAsync(7, [Unpriced(2), Unpriced(3)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, review.Imported);
+        Assert.Contains("a row you approve may be skipped", Assert.Single(review.Errors));
+    }
+
+    /// <summary>Makes the trades the import saves show up in later reads, as they do in the database.</summary>
+    private void StoreSavedTrades(bool includeUnconfirmed = false) =>
+        _writer.Setup(x => x.AddOwnerBatchAsync(It.IsAny<IReadOnlyList<CreateInvestmentTradeRequest>>(), 7, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<CreateInvestmentTradeRequest> requests, long _, CancellationToken _) =>
+            {
+                var failures = requests.Select(Failure).ToList();
+                foreach (var (request, failure) in requests.Zip(failures))
+                {
+                    if (failure is not null && !includeUnconfirmed)
+                        continue;
+                    var trade = Existing();
+                    trade.UnitPrice = request.UnitPrice;
+                    _existing.Add(trade);
+                    if (failure is null)
+                        _saved.Add(request);
+                }
+
+                return failures;
+            });
+
+    private static InvestmentTradeImportRow Unpriced(int number) => Row(number) with { UnitPrice = 0m };
 
     [Fact]
     public async Task CountsExactOccurrencesAndHoldsOnlySurplusInTheOverlappingListingDay()
@@ -201,20 +386,37 @@ public class InvestmentTradeImportServiceTests
     }
 
     [Fact]
-    public async Task AListingIdUsedByManyTradesIsReadOnce_AndAnInactiveOneFailsEveryRow()
+    public async Task ListingIdsAreReadTogetherOnce_AndErrorsStayInRowOrder()
     {
-        _listings.Setup(x => x.Get(15, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AssetListing { Id = 15, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" });
-        _listings.Setup(x => x.Get(16, It.IsAny<CancellationToken>())).ReturnsAsync(new AssetListing { Id = 16, Ticker = "OLD", IsActive = false });
+        _listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new AssetListing { Id = 15, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" }, new AssetListing { Id = 16, Ticker = "OLD", IsActive = false }]);
 
         var result = await Service().ImportAsync(7, [Row(2) with { Instrument = "listing:15" }, Row(3) with { Instrument = "listing:16" },
-            Row(4) with { Instrument = "LISTING:15" }, Row(5) with { Instrument = "listing:16" }], TestContext.Current.CancellationToken);
+            Row(4) with { Instrument = " LISTING:015 " }, Row(5) with { Instrument = "listing:17" }, Row(6) with { Instrument = "listing:18", Quantity = 0 },
+            Row(7) with { Instrument = "listing:15", Currency = "EUR" }, Row(8) with { Instrument = "listing:16" }], TestContext.Current.CancellationToken);
 
-        Assert.Equal((2, 2), (result.Imported, result.Failed));
-        Assert.Equal(["CSV row 3 (listing:16): Listing ID is invalid or inactive. Check the listing ID.",
-            "CSV row 5 (listing:16): Listing ID is invalid or inactive. Check the listing ID."], result.Errors);
-        _listings.Verify(x => x.Get(15, It.IsAny<CancellationToken>()), Times.Once);
-        _listings.Verify(x => x.Get(16, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal((2, 5), (result.Imported, result.Failed));
+        const string notFound = "Listing ID is invalid or inactive. Check the listing ID.";
+        Assert.Equal([$"CSV row 3 (listing:16): {notFound}", $"CSV row 5 (listing:17): {notFound}",
+            "CSV row 6 (listing:18): Enter a positive quantity with up to 10 whole digits and 8 decimal places.",
+            "CSV row 7 (listing:15): The listing does not match the trade currency or exchange MIC.", $"CSV row 8 (listing:16): {notFound}"], result.Errors);
+        _listings.Verify(x => x.GetByIds(It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new[] { 15L, 16L, 17L })), It.IsAny<CancellationToken>()), Times.Once);
+        _listings.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task WhenListingsCannotBeReadTogether_EachRowReadsItsOwn()
+    {
+        _listings.Setup(x => x.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        _listings.Setup(x => x.Get(15, It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+        _listings.Setup(x => x.Get(16, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AssetListing { Id = 16, Ticker = "SPY", ExchangeMic = "XNAS", TradingCurrency = "USD" });
+
+        var result = await Service().ImportAsync(7, [Row(2) with { Instrument = "listing:15" }, Row(3) with { Instrument = "listing:16" }],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 1), (result.Imported, result.Failed));
+        Assert.Equal("CSV row 2 (listing:15): Instrument search failed. Try the CSV again or use a listing ID.", Assert.Single(result.Errors));
     }
 
     [Fact]
@@ -325,8 +527,8 @@ public class InvestmentTradeImportServiceTests
     private static InvestmentTradeImportRow Row(int number) =>
         new(number, _date, "SPY", InvestmentTransactionTypeDto.Buy, 2m, 100m, "USD", "XNAS");
 
-    private static InvestmentTransaction Existing() =>
-        new() { AssetListingId = 15, TradeDate = _date, UserId = 7, Quantity = 2m, UnitPrice = 100m, Currency = "USD" };
+    private InvestmentTransaction Existing() =>
+        new(++_lastTradeId) { AssetListingId = 15, TradeDate = _date, UserId = 7, Quantity = 2m, UnitPrice = 100m, Currency = "USD" };
 
     private static InvestmentInstrumentOptionDto Listing(long id, string mic) =>
         new() { AssetListingId = id, Ticker = "SPY", ExchangeMic = mic, TradingCurrency = "USD" };

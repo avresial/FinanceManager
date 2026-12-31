@@ -26,8 +26,7 @@ public class FeeDragServiceTests
 
         // The repository pools every account and unlinked trade per listing: 2 - 0.5 in one account plus 1 in another.
         SetupHoldings(1, (knownListing, 2.5m), (missingListing, 4m), (stockListing, 10m));
-        _priceProvider.Setup(provider => provider.GetPricePerUnitAsync(101, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(100m);
-        _priceProvider.Setup(provider => provider.GetPricePerUnitAsync(102, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(50m);
+        SetupPrices(DefaultCurrency.PLN, [101, 102], new Dictionary<long, decimal> { [101] = 100m, [102] = 50m });
 
         var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.PLN, new DateTime(2026, 9, 15), 0.07m, TestContext.Current.CancellationToken);
 
@@ -46,32 +45,59 @@ public class FeeDragServiceTests
     }
 
     [Fact]
-    public async Task GetAnalysis_SkipsOversoldHoldingsAndHoldingsWithoutPrices()
+    public async Task GetAnalysis_AllPricesMissing_KeepsOnlyPositiveHoldings()
     {
         var oversoldListing = CreateListing(201, "ZERO", 0.004m, AssetType.ETF);
         var noPriceListing = CreateListing(202, "NO-PRICE", 0.004m, AssetType.ETF);
         SetupHoldings(1, (oversoldListing, -2m), (noPriceListing, 3m));
-        _priceProvider.Setup(provider => provider.GetPricePerUnitAsync(202, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(0m);
+        SetupPrices(DefaultCurrency.USD, [202], new Dictionary<long, decimal>());
 
         var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.USD, DateTime.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(0m, result.TotalHoldingsValue);
-        Assert.Empty(result.Holdings);
-        Assert.Equal(0, result.TotalHoldingsCount);
-        _priceProvider.Verify(provider => provider.GetPricePerUnitAsync(201, It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Never);
+        var holding = Assert.Single(result.Holdings);
+        Assert.Equal("NO-PRICE ETF", holding.Name);
+        Assert.Null(holding.Value);
+        Assert.Equal(1, result.TotalHoldingsCount);
+        Assert.Equal(0m, result.WeightedExpenseRatio);
+        Assert.Equal(0m, result.AnnualFeeCost);
+        Assert.All(result.Projections, projection => Assert.Equal(0m, projection.GrossFutureValue));
+        _priceProvider.Verify();
+        _priceProvider.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task GetAnalysis_UsesRequestedCurrencyForEachPriceLookup()
+    public async Task GetAnalysis_OnePriceMissing_WeightsOnlyPricedFunds()
+    {
+        SetupHoldings(1, (CreateListing(1, "A", 0.01m, AssetType.ETF), 3m),
+            (CreateListing(2, "B", 0.002m, AssetType.ETF), 100m));
+        SetupPrices(DefaultCurrency.PLN, [1, 2], new Dictionary<long, decimal> { [1] = -1m, [2] = 100m });
+
+        var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.PLN, DateTime.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.TotalHoldingsCount);
+        var missing = result.Holdings.Single(holding => holding.Name == "A ETF");
+        Assert.Null(missing.Value);
+        Assert.Equal(0.01m, missing.ExpenseRatio);
+        Assert.Equal(0, result.MissingTerCount);
+        Assert.Equal(10_000m, result.TotalHoldingsValue);
+        Assert.Equal(20m, result.AnnualFeeCost);
+        Assert.Equal(0.002m, result.WeightedExpenseRatio);
+        Assert.Equal(4_154.86m, result.Projections.Last().CumulativeFeeCost);
+    }
+
+    [Fact]
+    public async Task GetAnalysis_UsesRequestedCurrencyAndUsdFallbackForBatch()
     {
         var listing = CreateListing(301, "EUR-ETF", 0.001m, AssetType.ETF);
         SetupHoldings(1, (listing, 2m));
-        _priceProvider.Setup(provider => provider.GetPricePerUnitAsync(301, DefaultCurrency.USD, It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(75m);
+        SetupPrices(DefaultCurrency.USD, [301], new Dictionary<long, decimal> { [301] = 75m });
 
         var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.USD, DateTime.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(150m, result.TotalHoldingsValue);
-        _priceProvider.Verify(provider => provider.GetPricePerUnitAsync(301, DefaultCurrency.USD, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()), Times.Once);
+        _priceProvider.Verify();
+        _priceProvider.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -81,11 +107,13 @@ public class FeeDragServiceTests
         var first = CreateListing(501, "AAA", null, AssetType.ETF);
         var sameTicker = CreateListing(500, "BBB", null, AssetType.ETF);
         SetupHoldings(1, (second, 1m), (first, 1m), (sameTicker, 1m));
-        _priceProvider.Setup(provider => provider.GetPricePerUnitAsync(It.IsAny<long>(), It.IsAny<Currency>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>())).ReturnsAsync(10m);
+        SetupPrices(DefaultCurrency.PLN, [501, 500, 502], new Dictionary<long, decimal> { [501] = 10m, [500] = 10m, [502] = 10m });
 
         var result = await CreateService().GetAnalysisAsync(1, DefaultCurrency.PLN, DateTime.UtcNow, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal([501L, 500L, 502L], result.Holdings.Select(holding => holding.ListingId).ToArray());
+        _priceProvider.Verify();
+        _priceProvider.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -96,7 +124,7 @@ public class FeeDragServiceTests
         var listing = CreateListing(401, "CSPX", null, AssetType.ETF);
         var asOfDate = new DateTime(2026, 9, 15);
         SetupHoldings(guestUserId, (listing, 3m));
-        _priceProvider.Setup(provider => provider.GetPricePerUnitAsync(401, DefaultCurrency.PLN, asOfDate, It.IsAny<CancellationToken>())).ReturnsAsync(400m);
+        SetupPrices(DefaultCurrency.PLN, [401], new Dictionary<long, decimal> { [401] = 400m }, asOfDate);
 
         var result = await CreateService().GetAnalysisAsync(guestUserId, DefaultCurrency.PLN, asOfDate, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -128,6 +156,8 @@ public class FeeDragServiceTests
         Assert.Equal(0m, result.AnnualFeeCost);
         Assert.Equal(3, result.Projections.Count);
         Assert.All(result.Projections, projection => Assert.Equal(0m, projection.CumulativeFeeCost));
+        _priceProvider.Verify();
+        _priceProvider.VerifyNoOtherCalls();
         _assetListingRepository.Verify(repository => repository.GetByIds(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -140,6 +170,39 @@ public class FeeDragServiceTests
         Assert.Equal(3, result.Projections.Count);
         _transactionRepository.Verify(repository => repository.GetHoldingsByUserAsOf(It.IsAny<long>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Fact]
+    public async Task GetAnalysis_PropagatesCancellationDuringBatchPricing()
+    {
+        var listing = CreateListing(601, "ETF", 0.001m, AssetType.ETF);
+        SetupHoldings(1, (listing, 1m));
+        using var request = new CancellationTokenSource();
+        var asOfDate = new DateTime(2026, 9, 15);
+        _priceProvider.Setup(provider => provider.GetPricesPerUnitAsync(
+                It.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(new long[] { 601 })),
+                DefaultCurrency.PLN, asOfDate, true, request.Token))
+            .Returns(() =>
+            {
+                request.Cancel();
+                return Task.FromCanceled<IReadOnlyDictionary<long, decimal>>(request.Token);
+            });
+
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CreateService().GetAnalysisAsync(1, DefaultCurrency.PLN, asOfDate, cancellationToken: request.Token));
+
+        Assert.Equal(request.Token, exception.CancellationToken);
+    }
+
+    private void SetupPrices(
+        Currency currency,
+        long[] listingIds,
+        IReadOnlyDictionary<long, decimal> prices,
+        DateTime? asOf = null) =>
+        _priceProvider.Setup(provider => provider.GetPricesPerUnitAsync(
+                It.Is<IReadOnlyList<long>>(ids => ids.SequenceEqual(listingIds)),
+                currency, It.Is<DateTime>(date => asOf == null || date == asOf), true, TestContext.Current.CancellationToken))
+            .ReturnsAsync(prices)
+            .Verifiable(Times.Once());
 
     private void SetupHoldings(int userId, params (AssetListing Listing, decimal Units)[] holdings)
     {

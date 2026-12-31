@@ -1,4 +1,5 @@
 using FinanceManager.Components.Features.Administration.Models;
+using FinanceManager.Domain.Administration.Users;
 using FinanceManager.Domain.Identity.Commands;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Shared.Charting;
@@ -21,6 +22,9 @@ public class AdministrationUsersHttpClient(HttpClient httpClient)
         return await httpClient.GetFromJsonAsync<List<ChartEntryModel>>($"{httpClient.BaseAddress}api/AdministrationUsers/GetDailyActiveUsers")
             ?? throw new InvalidOperationException("The daily active users response was empty.");
     }
+
+    public Task<TrackedMoneySummary?> GetTrackedMoneySummary() =>
+        httpClient.GetFromJsonAsync<TrackedMoneySummary>($"{httpClient.BaseAddress}api/AdministrationUsers/GetTrackedMoneySummary");
 
     public async Task<decimal?> GetTotalTrackedMoney()
     {

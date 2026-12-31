@@ -10,6 +10,7 @@ using FinanceManager.Components.Features.Transactions.Investments.HttpClients;
 using FinanceManager.Components.Shared.Components.Charts;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Assets;
+using FinanceManager.Contracts.Portfolio;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Entities;
@@ -32,85 +33,53 @@ public class PortfolioCardsTests
     private static readonly DateTime _end = new(2026, 11, 20, 0, 0, 0, DateTimeKind.Utc);
     private readonly Mock<ISnapshotService> _snapshots = new();
 
+    private static readonly PortfolioPricesDto _portfolio = new("PLN",
+    [
+        new("listing-1", "Fund", "ETF", "ABC", 2, 200, 220, [90, null, 110], null),
+        new("bond-1", "Savings", "Bond", null, 1, 100, 95, [100, 95], null),
+        new("listing-2", "Unconverted", "Stock", "XYZ", 1, 50, null, [null], "No exchange rate")
+    ], 0);
+
     [Fact]
-    public async Task Holdings_ReloadByDate_OrderSignedPositionsByValue_AndClearSoldPositions()
+    public async Task Holdings_CompareOnlyPricedRows_AndLeaveGaps()
     {
-        InvestmentHoldingDto[] rows =
-        [
-            new(1, "SHORT", "London", AssetTypeDto.Stock, -2, "GBP", 10m, -20m, InvestmentHoldingValueBasis.LastTradePrice),
-            new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m, 60m, InvestmentHoldingValueBasis.PurchaseCost),
-            new(3, "FLAT", "Berlin", AssetTypeDto.ETF, 0, "EUR", 50m)
-        ];
-        using var handler = new RecordingHttpHandler(r => Json(r.RequestUri!.Query == "?asOf=2026-11-20" ? rows : []));
+        using var handler = new RecordingHttpHandler(_ => Json(_portfolio));
         await using var context = CreateContext(handler);
         var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));
-        var holdings = cut.FindComponent<InvestmentHoldingCard>().Instance.Holdings;
-        var badges = cut.FindAll(".fm-holding-item summary");
-        Assert.All(badges, badge => Assert.Equal("Not priced", badge.TextContent));
-        // Each row names the basis it uses: FUND has no quote, SHORT's price could not be converted.
-        Assert.Contains("remaining purchase cost", badges[0].GetAttribute("aria-label"));
-        Assert.DoesNotContain("last trade price", badges[0].GetAttribute("aria-label"));
-        Assert.Contains("last trade price", badges[1].GetAttribute("aria-label"));
-        Assert.DoesNotContain("purchase cost", badges[1].GetAttribute("aria-label"));
-        _snapshots.Verify(s => s.GetAsync<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>(It.Is<string>(k => !k.StartsWith("investment-holdings:v3:"))), Times.Never);
-        Assert.Equal(["FUND", "SHORT"], holdings.Select(h => h.Ticker));
-        Assert.Equal([60m, -20m], holdings.Select(h => h.Value));
-        Assert.Equal(["EUR", "GBP"], holdings.Select(h => h.Currency));
-        cut.Render(p => p.Add(c => c.AsOf, _end.AddDays(1)));
-        Assert.Equal("/Transactions?dialog=add-entry&kind=investment", cut.Find("a").GetAttribute("href"));
-        _snapshots.Verify(s => s.SetAsync("investment-holdings:v3:-7",
-            It.Is<PortfolioCardSnapshot<List<InvestmentHoldingModel>>>(v => v.End == _end.AddDays(1) && v.Model.Count == 0)), Times.Once);
+        Assert.Contains("1 of 2 above cost", cut.Markup);
+        Assert.Contains("Unconverted left out", cut.Markup);
+        Assert.Equal("+10%", cut.Find("strong.gain").TextContent);
+        Assert.Equal("-5%", cut.Find("strong.loss").TextContent);
+        Assert.Equal(2, cut.Find("path.gain").GetAttribute("d")!.Count(c => c == 'M'));
+        // Cost 100 between 90 and 110 is the middle of the chart. The split is in chart units, each path naming its own clip.
+        Assert.Equal("20", cut.Find("line").GetAttribute("y1"));
+        Assert.Equal("21", cut.Find("[id='gain-listing-1'] rect").GetAttribute("height"));
+        Assert.Equal("21", cut.Find("[id='loss-listing-1'] rect").GetAttribute("y"));
+        Assert.Equal(["url(#gain-listing-1)", "url(#gain-bond-1)", "url(#gain-listing-2)"], cut.FindAll("path.gain").Select(p => p.GetAttribute("clip-path")));
+        await cut.InvokeAsync(() => cut.FindAll("button.holding")[1].Click());
+        Assert.Contains("Face value 100.00 PLN", cut.Find(".detail").TextContent);
+        Assert.Contains("95.00 PLN", cut.Find(".detail").TextContent);
+        Assert.Equal(3, cut.FindAll(".holding").Count);
+        _snapshots.Verify(s => s.SetAsync($"investment-holdings:v4:-7:{DefaultCurrency.PLN.Id}",
+            It.Is<PortfolioCardSnapshot<PortfolioPricesDto>>(v => v.End == _end)), Times.Once);
     }
 
     [Fact]
-    public async Task Holdings_CanExpandAndCollapseTheCompactList()
-    {
-        using var handler = new RecordingHttpHandler();
-        await using var context = CreateContext(handler);
-        var rows = Enumerable.Range(1, 4)
-            .Select(id => new InvestmentHoldingModel(id, $"ETF{id}", "London", "GBP", 1, 100, 100)).ToList();
-        var cut = context.Render<InvestmentHoldingCard>(p => p.Add(c => c.Holdings, rows));
-
-        Assert.Single(cut.FindAll(".fm-holdings-compact"));
-        var toggle = cut.FindAll("button").Single(b => b.TextContent.Trim() == "Show all 4");
-        await cut.InvokeAsync(() => toggle.Click());
-        Assert.Empty(cut.FindAll(".fm-holdings-compact"));
-        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Show less").Click());
-        Assert.Single(cut.FindAll(".fm-holdings-compact"));
-    }
-
-    [Fact]
-    public async Task Holdings_LoadFailure_StaysInsideTheCardAndRetryRecovers()
+    public async Task Holdings_RetryAndStaleRefresh_NeverSaveErrors()
     {
         var fail = true;
-        InvestmentHoldingDto[] rows = [new(2, "FUND", "Berlin", AssetTypeDto.ETF, 3, "EUR", 20m)];
-        using var handler = new RecordingHttpHandler(_ => fail ? new(HttpStatusCode.ServiceUnavailable) : Json(rows));
+        using var handler = new RecordingHttpHandler(_ => fail ? new(HttpStatusCode.ServiceUnavailable) : Json(_portfolio));
         await using var context = CreateContext(handler);
-
-        var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end).Add(c => c.Height, "390px"));
-
-        Assert.Single(cut.FindAll(".fm-holdings-card"));
-        Assert.Contains("Couldn't load holdings.", cut.Find(".fm-holdings-card .mud-alert").TextContent);
-        Assert.Equal("--fm-card-height:390px", cut.Find(".fm-holdings-sizer--sized").GetAttribute("style"));
+        var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));
+        Assert.Contains("Try again", cut.Find(".mud-alert").TextContent);
         fail = false;
-        await cut.InvokeAsync(() => cut.Find(".fm-holdings-card .mud-alert button").Click());
+        await cut.InvokeAsync(() => cut.Find(".mud-alert button").Click());
         Assert.Empty(cut.FindAll(".mud-alert"));
-        Assert.Equal(["FUND"], cut.FindComponent<InvestmentHoldingCard>().Instance.Holdings.Select(h => h.Ticker));
-    }
-
-    [Fact]
-    public async Task Holdings_StaleRowsKeepTheirCardAndShowACompactAlert_AndTotalsStayPerCurrency()
-    {
-        using var handler = new RecordingHttpHandler();
-        await using var context = CreateContext(handler);
-        InvestmentHoldingModel[] rows = [new(1, "A", "X", "USD", 1, 100, 100), new(2, "B", "X", "USD", 1, 50, 50), new(3, "C", "X", "EUR", 1, 20, 20)];
-
-        var cut = context.Render<InvestmentHoldingCard>(p => p.Add(c => c.Holdings, rows).Add(c => c.HasError, true));
-
-        Assert.Single(cut.FindAll(".fm-holdings-card"));
-        Assert.Contains("Couldn't refresh holdings.", cut.Find(".fm-holdings-card .mud-alert").TextContent);
-        Assert.Equal(3, cut.FindAll(".fm-holding-item").Count);
-        Assert.Equal("20.00 EUR · 150.00 USD", cut.Find(".fm-holdings-totals .mud-typography-body2").TextContent.Trim());
+        fail = true;
+        cut.Render(p => p.Add(c => c.AsOf, _end));
+        Assert.Contains("Couldn't refresh holdings.", cut.Find(".mud-alert").TextContent);
+        Assert.Equal(3, cut.FindAll(".holding").Count);
+        _snapshots.Verify(s => s.SetAsync(It.IsAny<string>(), It.IsAny<PortfolioCardSnapshot<PortfolioPricesDto>>()), Times.Once);
     }
 
     [Fact]
@@ -226,7 +195,7 @@ public class PortfolioCardsTests
     }
 
     [Fact]
-    public async Task Value_WithAnOversoldPosition_AgreesWithHoldingsThatTheOwnerHasAPosition()
+    public async Task Value_WithAnOversoldPosition_ShowsUnavailableCost()
     {
         // Oversold units are listed by Holdings but have no cost basis, so the server returns no gain/loss row.
         InvestmentHoldingDto oversold = new(1, "SHORT", "London", AssetTypeDto.Stock, -2, "GBP", 10m);
@@ -236,15 +205,12 @@ public class PortfolioCardsTests
         var chart = cut.FindComponent<TimeSeriesValueCard>().Instance;
         Assert.Equal("Cost basis unavailable", chart.SummaryCaption);
         Assert.Null(chart.DeltaBaseline);
-
-        var holdings = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));
-        Assert.Equal(["SHORT"], holdings.FindComponent<InvestmentHoldingCard>().Instance.Holdings.Select(h => h.Ticker));
     }
 
     [Fact]
     public async Task Holdings_WhenEmpty_ShowsOneEmptyMessage()
     {
-        using var handler = new RecordingHttpHandler(_ => Json(Array.Empty<InvestmentHoldingDto>()));
+        using var handler = new RecordingHttpHandler(_ => Json(new PortfolioPricesDto("PLN", [], 0)));
         await using var context = CreateContext(handler);
 
         var cut = context.Render<InvestmentHoldingsCardContainer>(p => p.Add(c => c.AsOf, _end));

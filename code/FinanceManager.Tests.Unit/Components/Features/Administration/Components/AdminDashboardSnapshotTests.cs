@@ -7,6 +7,7 @@ using FinanceManager.Components.Features.Administration.Models;
 using FinanceManager.Components.Features.Administration.Services;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Administration.Users;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Shared.Charting;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -34,9 +35,11 @@ public sealed class AdminDashboardSnapshotTests
         await using var context = Context(snapshots, handler);
         var cut = context.Render<AdminDashboard>();
         cut.WaitForAssertion(() => Assert.Contains(42.25m.ToString("N2"), cut.Markup));
-        response.SetResult(failure ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(43.75m));
+        response.SetResult(failure ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Json(new TrackedMoneySummary(43.75m, ["Unavailable bond"])));
         await context.Services.GetRequiredService<TrackingCoordinator>().TotalMoneyCompleted.Task.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
         cut.WaitForAssertion(() => Assert.Contains((failure ? 42.25m : 43.75m).ToString("N2"), cut.Markup));
+        if (!failure)
+            Assert.Contains("No usable rate for Unavailable bond", cut.Markup);
         snapshots.Verify(x => x.SetAsync("admin-total-tracked-money-pln:7", It.Is<AdminTotalTrackedMoneySnapshot>(v => v.Amount == 43.75m)), failure ? Times.Never() : Times.Once());
     }
 
@@ -500,10 +503,10 @@ public sealed class AdminDashboardSnapshotTests
         public TaskCompletionSource Finished { get; } = new();
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("GetTotalTrackedMoney"))
+            if (request.RequestUri!.AbsolutePath.EndsWith("GetTrackedMoneySummary"))
             {
                 TotalMoneyRequests++;
-                return totalMoney is not null ? await totalMoney : Json(1m);
+                return totalMoney is not null ? await totalMoney : Json(new TrackedMoneySummary(1m, []));
             }
             if (request.RequestUri.AbsolutePath.EndsWith("GetNewUsersDaily"))
             {

@@ -56,6 +56,15 @@ internal sealed class FeeDragService(
             .Select(listing => new HoldingPosition(listing, quantities[listing.Id]))
             .ToList();
 
+        var prices = positions.Count == 0
+            ? null
+            : await priceProvider.GetPricesPerUnitAsync(
+                [.. positions.Select(position => position.Listing.Id)],
+                currency,
+                asOf,
+                allowUsdFallback: true,
+                cancellationToken);
+
         decimal knownValue = 0m;
         decimal weightedExpenseRatioValue = 0m;
 
@@ -63,13 +72,8 @@ internal sealed class FeeDragService(
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var price = await priceProvider.GetPricePerUnitAsync(position.Listing.Id, currency, asOf, cancellationToken);
-            if (price <= 0m)
-                continue;
-
-            var value = position.Quantity * price;
-            if (value <= 0m)
-                continue;
+            var price = prices?.GetValueOrDefault(position.Listing.Id) ?? 0m;
+            var value = price > 0m ? position.Quantity * price : 0m;
 
             var expenseRatio = position.Listing.Asset.TotalExpenseRatio is decimal ratio && ratio >= 0m
                 ? ratio
@@ -83,7 +87,7 @@ internal sealed class FeeDragService(
                 ListingId = position.Listing.Id,
                 Ticker = position.Listing.Ticker ?? string.Empty,
                 Name = position.Listing.Asset.Name ?? string.Empty,
-                Value = value,
+                Value = value > 0m ? value : null,
                 ExpenseRatio = expenseRatio,
                 AnnualFeeCost = annualFeeCost,
             });

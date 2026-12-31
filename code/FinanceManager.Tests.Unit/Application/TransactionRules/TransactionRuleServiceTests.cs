@@ -128,6 +128,45 @@ public sealed class TransactionRuleServiceTests
     }
 
     [Fact]
+    public async Task Test_NumericDraftUsesCandidateHistoryAndStillChecksTheFullRule()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var command = UnsavedAcmeRule() with
+        {
+            Conditions = [new() { Type = "Amount", Direction = TransactionDirection.Expense, Threshold = 9m }, new() { Type = "Contractor", Pattern = "ACME" }]
+        };
+        _cash.Setup(reader => reader.GetHistory(7, It.IsAny<CashRulePreviewQuery>(), ct))
+            .ReturnsAsync([Cash(1, contractor: "other"), Cash(2, change: -9m), Cash(3)]);
+
+        var result = Assert.Single(await _service.TestAsync(7, command, ct));
+
+        Assert.Equal(3, result.TransactionId);
+        _cash.Verify(reader => reader.GetHistory(7, It.Is<CashRulePreviewQuery>(query =>
+            query.Take == 200 && query.IncludeDetails && query.Boundary == null &&
+            query.Conditions.Contains(new AmountCondition(TransactionDirection.Expense, 9m))), ct), Times.Once);
+    }
+
+    [Fact]
+    public async Task Test_NumericOnlyDraftStartsWithFiveCandidatesAndCanContinueWithFullPages()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var command = UnsavedAcmeRule() with
+        {
+            Conditions = [new() { Type = "Amount", Direction = TransactionDirection.Expense, Threshold = 9.001m }]
+        };
+        var firstPage = Enumerable.Range(1, 5).Select(id => Cash(id, change: -9m)).ToArray();
+        _cash.Setup(reader => reader.GetHistory(7, It.Is<CashRulePreviewQuery>(query => query.Take == 5 && query.Boundary == null), ct))
+            .ReturnsAsync(firstPage);
+        _cash.Setup(reader => reader.GetHistory(7, It.Is<CashRulePreviewQuery>(query => query.Take == 200 &&
+                query.Boundary == new OwnerHistoryBoundary(firstPage[4].PostingDate, firstPage[4].EntryId, IncludeEqualId: false)), ct))
+            .ReturnsAsync([Cash(6)]);
+
+        var result = Assert.Single(await _service.TestAsync(7, command, ct));
+
+        Assert.Equal(6, result.TransactionId);
+    }
+
+    [Fact]
     public async Task Test_NegativeGuestUser_ReadsTheGuestsOwnHistory()
     {
         SetupHistory(-4, Cash(1));
@@ -198,6 +237,27 @@ public sealed class TransactionRuleServiceTests
         _cash.Verify(x => x.GetHistory(It.IsAny<int>(), It.IsAny<OwnerHistoryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplyToEntry_WithoutEnabledRules_SkipsLabelsAndPreservesEntry(bool hasDisabledRule)
+    {
+        if (hasDisabledRule)
+            SetupSingleRule("""[{"type":"SetLabels","labels":["Bills"],"replaceExisting":true}]""", isEnabled: false);
+        else
+            _repository.Setup(x => x.GetByUserId(7, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var entry = EntryWithCaseVariantLabels();
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.False(await _service.ApplyToEntryAsync(7, entry, token));
+
+        Assert.Equal("Shop", entry.Description);
+        Assert.Equal([7, 8], entry.Labels.Select(label => label.Id));
+        _repository.Verify(x => x.GetByUserId(7, token), Times.Once);
+        _labels.Verify(x => x.GetLabels(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Fact]
     public async Task ApplyToEntry_ResolvesKnownLabelsAndUpdatesTheEntry()
     {
@@ -225,6 +285,7 @@ public sealed class TransactionRuleServiceTests
         Assert.Single(entry.Labels);
         Assert.Equal("Bills", entry.Labels.Single().Name);
         Assert.Equal(1, entry.Labels.Single().Id);
+        _labels.Verify(x => x.GetLabels(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -277,9 +338,10 @@ public sealed class TransactionRuleServiceTests
     }
 
     [Fact]
-    public async Task LoadApplication_LabelRenamedWhileTheRulesAreRead_ReadsTheRulesAgain()
+    public async Task LoadApplication_LabelRenamedBeforeTheCatalogRead_RetriesWithUpdatedActions()
     {
         var name = "Bills";
+        var ruleId = Guid.NewGuid();
         _labels.Setup(x => x.GetLabels(It.IsAny<CancellationToken>()))
             .Returns(() => new[] { new FinancialLabel { Id = 1, Name = name } }.ToAsyncEnumerable());
         var reads = 0;
@@ -290,13 +352,13 @@ public sealed class TransactionRuleServiceTests
                 var actionsJson = $$"""[{"type":"SetLabels","labels":["{{name}}"]}]""";
                 reads++;
                 name = "Utilities";
-                return [new TransactionRuleDefinition { UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
+                return [new TransactionRuleDefinition { Id = ruleId, UserId = 7, Name = "Rule", Order = 1, ActionsJson = actionsJson }];
             });
         var entry = new CashEntry(3, DateTime.UtcNow, -20m) { Description = "Shop" };
 
         Assert.True(await _service.ApplyToEntryAsync(7, entry, TestContext.Current.CancellationToken));
         Assert.Equal("Utilities", Assert.Single(entry.Labels).Name);
-        Assert.Equal(2, reads);
+        Assert.Equal(3, reads);
     }
 
     private void SetupSingleRule(string actionsJson, bool isEnabled = true) =>

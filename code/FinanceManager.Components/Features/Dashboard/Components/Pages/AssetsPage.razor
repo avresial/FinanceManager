@@ -34,18 +34,22 @@
                         case "holdings":
                             <InvestmentHoldingsCardContainer AsOf="@EndDate" Height="@DashboardCardGrid.CardHeight" RefreshingChanged="SetHoldingsRefreshing" />
                             break;
-                        case "dividends":
+                        case "dividends" when _displayCurrency is not null:
                             <DividendPaymentHistory Height="@DashboardCardGrid.CardHeight" DefaultCurrency="@_displayCurrency" />
                             break;
                         case "investment-earnings":
                             <InvestmentEarningsCardContainer StartDateTime="@StartDate" EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
                                                              RefreshingChanged="SetInvestmentEarningsRefreshing" />
                             break;
+                        case "return-attribution":
+                            <PortfolioReturnAttributionCardContainer StartDateTime="@StartDate" EndDateTime="@EndDate" Height="@DashboardCardGrid.CardHeight"
+                                                                     RefreshingChanged="SetReturnAttributionRefreshing" />
+                            break;
                         case "investment-paycheck":
                             <InvestmentPaycheckEstimatorCard Height="@DashboardCardGrid.CardHeight" />
                             break;
                         case "investment-rate":
-                            <InvestmentRateCard Height="@DashboardCardGrid.CardHeight" />
+                            <MonthlyInvestingCard Height="@DashboardCardGrid.CardHeight" />
                             break;
                         case "diversification":
                             <DiversificationProxyCard Height="@DashboardCardGrid.CardHeight" />

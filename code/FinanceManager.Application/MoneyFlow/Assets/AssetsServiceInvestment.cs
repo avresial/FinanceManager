@@ -168,7 +168,7 @@ internal class AssetsServiceInvestment(
         var instruments = instrumentResults.ToList();
         var included = instruments.Where(x => !x.IsExcludedFromTotals).ToList();
         var costBasis = included.Sum(x => x.CostBasis);
-        var currentValue = included.Sum(x => x.CurrentValue);
+        var currentValue = included.Sum(x => x.CurrentValue ?? 0m);
         var gainLoss = new GainLoss(costBasis, currentValue);
 
         return new UnrealizedGainLossResult(

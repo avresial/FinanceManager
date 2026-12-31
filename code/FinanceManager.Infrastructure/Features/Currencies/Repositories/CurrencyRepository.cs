@@ -9,13 +9,21 @@ namespace FinanceManager.Infrastructure.Features.Currencies.Repositories;
 
 public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
 {
+    // Only successful lookups are stable for these add-only rows. A list or a miss can
+    // become stale as soon as another scope commits a currency.
+    private readonly Dictionary<string, int> _idsByCode = new(StringComparer.Ordinal);
+
+    private bool CanCache => context.Database.CurrentTransaction is null && System.Transactions.Transaction.Current is null;
+
     public async IAsyncEnumerable<Currency> GetCurrencies([EnumeratorCancellation] CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
         await EnsureDefaults(ct);
 
-        await foreach (var currency in context.Currencies.AsAsyncEnumerable().WithCancellation(ct))
+        // Release the reader before the caller can insert a currency during enumeration.
+        foreach (var currency in await context.Currencies.ToListAsync(ct))
         {
+            ct.ThrowIfCancellationRequested();
             yield return currency;
         }
     }
@@ -34,28 +42,33 @@ public class CurrencyRepository(AppDbContext context) : ICurrencyRepository
     {
         ct.ThrowIfCancellationRequested();
         var normalized = shortName.Trim().ToUpperInvariant();
-        var currency = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
-        if (currency is not null) return currency;
+        // FindAsync also reloads the entity if a write conflict cleared the change tracker.
+        if (CanCache && _idsByCode.TryGetValue(normalized, out var id))
+            return await context.Currencies.FindAsync([id], ct);
 
-        await EnsureDefaults(ct);
-        return await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
+        var currency = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
+        if (currency is null)
+        {
+            await EnsureDefaults(ct);
+            currency = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
+        }
+
+        // Cache the exact query key that the database matched under its collation.
+        if (currency is not null && CanCache) _idsByCode[normalized] = currency.Id;
+        return currency;
     }
 
     public async Task<Currency> GetOrAdd(string shortName, string? symbol, CancellationToken ct = default)
     {
-        ct.ThrowIfCancellationRequested();
+        var existing = await GetByCode(shortName, ct);
+        if (existing is not null) return existing;
+
         var normalized = shortName.Trim().ToUpperInvariant();
-        var existing = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
-        if (existing is not null) return existing;
-
-        await EnsureDefaults(ct);
-        existing = await context.Currencies.FirstOrDefaultAsync(x => x.ShortName == normalized, ct);
-        if (existing is not null) return existing;
-
         var nextId = await GetNextId(ct);
         var currency = new Currency(nextId, normalized, string.IsNullOrWhiteSpace(symbol) ? normalized : symbol);
         context.Currencies.Add(currency);
         await context.SaveChangesAsync(ct);
+        if (CanCache) _idsByCode[normalized] = currency.Id;
         return currency;
     }
 

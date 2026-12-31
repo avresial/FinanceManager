@@ -71,15 +71,19 @@
 @code {
     private RenderFragment Details(AssetAppreciationGroupDto row) =>
         @<text>
-            @if (row.UnpricedPositions > 0 || (row.UnavailablePositions > 0 && row.ValuedPositions > 0))
+            @{
+                var series = _value?.Series.FirstOrDefault(series => series.Currency == row.Currency);
+            }
+            <MissingBondRatesNote BondNames="@(series?.MissingBondNames ?? row.MissingBondNames)" />
+            @if (row.UnpricedPositions > 0 || (row.UnavailablePositions > 0 && row.ValuedPositions > 0 && string.IsNullOrEmpty(row.MissingBondNames)))
             {
                 <MudText Typo="Typo.caption" HtmlTag="p" Class="fm-muted">
                     @(row.UnpricedPositions > 0 ? $"{PositionCount(row.UnpricedPositions)} valued at remaining cost. " : null)@(row.UnavailablePositions > 0 ? $"{PositionCount(row.UnavailablePositions)} unavailable." : null)
                 </MudText>
             }
-            @if (_value?.Series.FirstOrDefault(series => series.Currency == row.Currency) is HoldingsValueSeriesDto series)
+            @if (series is not null)
             {
-                <TransactionHoldingsValueChart @key="series.Currency" Series="series.Points" Currency="@series.Currency" BenchmarkName="@_value.BenchmarkName" BenchmarkUnavailable="@series.BenchmarkUnavailable" />
+                <TransactionHoldingsValueChart @key="series.Currency" Series="series.Points" Currency="@series.Currency" BenchmarkName="@(_value?.BenchmarkName)" BenchmarkUnavailable="@series.BenchmarkUnavailable" />
             }
             else
             {

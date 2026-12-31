@@ -20,9 +20,9 @@
         {
             <span class="fm-bond-error" id="bond-@Rate.PercentSpot-error">@PercentError</span>
         }
-        @if (AdminBondRates.GetFractionHint(Rate.Percent) is string hint)
+        @if (AdminBondRates.GetHint(Rate.Percent) is string hint)
         {
-            <span class="fm-bond-low" id="bond-@Rate.PercentSpot-hint">@hint</span>
+            <span class="fm-bond-hint" id="bond-@Rate.PercentSpot-hint">@hint</span>
         }
     </div>
     @if (OnRemove.HasDelegate)

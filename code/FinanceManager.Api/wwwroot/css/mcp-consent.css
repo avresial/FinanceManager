@@ -94,3 +94,4 @@ button:hover { background: var(--button-hover); }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .allow { background: var(--accent); color: #201500; }
 .allow:hover { background: var(--accent-hover); }
+a { color: var(--focus); }

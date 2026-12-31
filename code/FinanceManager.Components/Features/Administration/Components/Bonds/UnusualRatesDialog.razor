@@ -1,0 +1,20 @@
+@* Asks before a rate is saved that was probably typed wrong. *@
+<MudDialog>
+    <TitleContent>@(Warnings.Count == 1 ? "Save this rate?" : "Save these rates?")</TitleContent>
+    <DialogContent>
+        @foreach (var warning in Warnings)
+        {
+            <div>@warning</div>
+        }
+        <div>Check the decimal point. Rates change the value of the bond for everyone who holds it.</div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => Dialog?.Cancel()">Keep editing</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="() => Dialog?.Close()">Save anyway</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance? Dialog { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<string> Warnings { get; set; } = [];
+}

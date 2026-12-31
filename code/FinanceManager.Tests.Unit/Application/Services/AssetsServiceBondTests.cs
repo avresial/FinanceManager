@@ -57,6 +57,75 @@ public class AssetsServiceBondTests
         Assert.Equal(5m, Assert.Single(distribution.PerType).Value);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task GetEndAssetsDistribution_MatchesDailyHistoryForLongHeldLotsAfterPartialSale(int yearsAfterDay)
+    {
+        var firstPurchase = _day.AddYears(-10);
+        var secondPurchase = _day.AddYears(-3);
+        var asOf = _day.AddYears(yearsAfterDay);
+        var date = DateOnly.FromDateTime(asOf);
+        var details = CreateDetails(1);
+        details.UnitValue = 103.25m;
+        details.CalculationMethods =
+        [
+            new() { Id = 1, DateOperator = DateOperator.UntilDate, DateValue = "2024-06-30", Rate = 0.0295m },
+            new() { Id = 2, DateOperator = DateOperator.UntilDate, DateValue = "2020-02-29", Rate = 0.0531m },
+        ];
+        _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([details]);
+        _ledger.Add(1, firstPurchase, 8.25m).Add(1, secondPurchase, 3.75m).Add(1, _day.AddDays(-1), -5.50m);
+
+        var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, asOf, TestContext.Current.CancellationToken);
+
+        var expected = BondEntry.GetPrice(DateOnly.FromDateTime(firstPurchase), 2.75m, date, details)[date]
+            + BondEntry.GetPrice(DateOnly.FromDateTime(secondPurchase), 3.75m, date, details)[date];
+        Assert.Equal(expected, Assert.Single(distribution.PerPosition).Value);
+        Assert.Equal(expected, Assert.Single(distribution.PerType).Value);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("unreadable")]
+    public async Task DistributionAndDailySeries_KeepHealthyBondWhenAnotherHasNoUsableRate(string? dateValue)
+    {
+        var details = CreateDetails(1);
+        details.CalculationMethods = dateValue is null
+            ? []
+            : [new() { DateOperator = DateOperator.UntilDate, DateValue = dateValue, Rate = 0.05m }];
+        _bondDetailsRepositoryMock.Setup(x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<int>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([details, CreateDetails(2)]);
+        _ledger.Add(1, _day.AddDays(-5), 10m).Add(2, _day.AddDays(-5), 5m);
+
+        var distribution = await _service.GetEndAssetsDistribution(1, DefaultCurrency.PLN, _day, TestContext.Current.CancellationToken);
+        Assert.Equal("Bond 2", Assert.Single(distribution.PerPosition).Name);
+        var total = Assert.Single(distribution.PerType);
+        Assert.Equal(5m, total.Value);
+        Assert.Equal(["Bond 1"], total.MissingBonds);
+
+        var series = await _service.GetAssetsTimeSeries(1, DefaultCurrency.PLN, _day, _day.AddDays(1));
+        Assert.All(series, point =>
+        {
+            Assert.Equal(5m, point.Value);
+            Assert.False(point.IsPriced);
+            Assert.Equal(["Bond 1"], point.MissingBonds);
+        });
+
+        var instruments = await _service.GetUnrealizedGainLossPerInstrument(1, DefaultCurrency.PLN, _day);
+        Assert.Equal(5m, Assert.Single(instruments, row => row.IsPriced).CurrentValue);
+        var missing = Assert.Single(instruments, row => !row.IsPriced);
+        Assert.True(missing.IsExcludedFromTotals);
+        Assert.Null(missing.CurrentValue);
+        Assert.Equal("Bond 1", missing.InstrumentName);
+
+        var gain = Assert.Single(await _service.GetUnrealizedGainLossPerGroup(1, DefaultCurrency.PLN, _day));
+        Assert.Equal(5m, gain.CurrentValue);
+        Assert.Equal(5m, gain.CostBasis);
+        Assert.Equal(1, gain.ExcludedInstrumentsCount);
+        Assert.Equal("Bond 1", gain.MissingBondNames);
+    }
+
     [Fact]
     public async Task GetEndAssetsDistribution_IsEmpty_WhenEveryBondIsSold()
     {

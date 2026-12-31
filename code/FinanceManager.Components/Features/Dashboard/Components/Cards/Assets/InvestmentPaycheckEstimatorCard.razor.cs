@@ -78,7 +78,7 @@ public partial class InvestmentPaycheckEstimatorCard : IDisposable
 
             _currency = currency;
             var asOfDateUtc = DateTime.UtcNow;
-            var key = $"investment-paycheck-source:{user.UserId}:{currency.Id}:{salaryMonths}";
+            var key = $"investment-paycheck-source:v2:{user.UserId}:{currency.Id}:{salaryMonths}";
             var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<InvestmentPaycheckSourceSnapshot, InvestmentPaycheckSourceModel>
             {
                 Key = key,

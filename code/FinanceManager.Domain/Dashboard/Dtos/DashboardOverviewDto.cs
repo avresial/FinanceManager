@@ -24,7 +24,8 @@ public class DashboardOverviewDto
     public List<NameValueResult> LiabilitiesPerType { get; set; } = [];
     public List<NameValueResult> LiabilitiesPerPosition { get; set; } = [];
 
-    public List<NameValueResult> LabelsValue { get; set; } = [];
+    public List<string> LabelsSkippedCurrencies { get; set; } = [];
+    public List<LabelSpending> LabelsValue { get; set; } = [];
 
     public List<NameValueResult> AssetsPerType { get; set; } = [];
     public List<NameValueResult> AssetsPerPosition { get; set; } = [];

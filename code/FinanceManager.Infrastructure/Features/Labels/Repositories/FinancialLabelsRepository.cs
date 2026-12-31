@@ -41,6 +41,27 @@ internal class FinancialLabelsRepository(AppDbContext context) : IFinancialLabel
     public IAsyncEnumerable<FinancialLabel> GetLabels(CancellationToken cancellationToken = default) =>
         context.FinancialLabels.AsNoTracking().Include(x => x.Classifications).AsAsyncEnumerable();
 
+    // One array parameter keeps a request of any size within the provider's SQL parameter limit.
+    public Task<List<FinancialLabel>> GetLabelsByIds(int[] ids, CancellationToken cancellationToken = default) =>
+        context.FinancialLabels.AsNoTracking()
+            .Where(label => EF.Parameter(ids).Contains(label.Id))
+            .Include(x => x.Classifications)
+            .OrderBy(label => label.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<List<FinancialLabel>> GetPage(int index, int count, CancellationToken cancellationToken = default)
+    {
+        if (count <= 0)
+            return [];
+
+        return await context.FinancialLabels.AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Skip(Math.Max(index, 0))
+            .Take(count)
+            .Include(x => x.Classifications)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<FinancialLabel> GetLabelsById(int id, CancellationToken cancellationToken = default) =>
         context.FinancialLabels.AsNoTracking().Include(x => x.Classifications).SingleAsync(x => x.Id == id, cancellationToken);
 

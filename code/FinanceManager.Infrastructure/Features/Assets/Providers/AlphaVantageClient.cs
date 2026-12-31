@@ -26,32 +26,38 @@ internal sealed class AlphaVantageClient(
     public MarketDataProvider? Provider => MarketDataProvider.AlphaVantage;
     public int Priority => 100;
 
-    public async Task<IReadOnlyList<TickerSearchMatch>> SearchTicker(string keywords, CancellationToken ct = default)
+    public async Task<IReadOnlyList<TickerSearchMatch>?> SearchTicker(string keywords, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(keywords)) return [];
 
         var config = await configService.GetServiceAsync("AlphaVantage", ct);
         var apiKey = config.ApiKey;
-        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey) || !budget.TryConsume())
+        if (!config.IsEnabled || string.IsNullOrWhiteSpace(apiKey))
         {
-            logger.LogWarning("Alpha Vantage is disabled, unconfigured, or its request budget is exhausted.");
+            logger.LogWarning("Alpha Vantage is disabled or unconfigured.");
             return [];
+        }
+
+        if (!budget.TryConsume())
+        {
+            logger.LogWarning("Alpha Vantage's request budget is exhausted.");
+            return null;
         }
 
         var url = BuildUrl($"function=SYMBOL_SEARCH&keywords={Uri.EscapeDataString(keywords)}&apikey={apiKey}", config.BaseUrl);
 
         try
         {
-            var response = await httpClient.GetAsync(url, ct);
+            using var response = await httpClient.GetAsync(url, ct);
             if (!response.IsSuccessStatusCode)
             {
                 logger.LogWarning("Stock API search failed with status {StatusCode}", response.StatusCode);
-                return [];
+                return null;
             }
 
             var content = await response.Content.ReadAsStringAsync(ct);
             var apiResponse = JsonSerializer.Deserialize<AlphaVantageSymbolSearchResponse>(content, _jsonOptions);
-            if (apiResponse?.BestMatches is null || apiResponse.BestMatches.Count == 0) return [];
+            if (apiResponse?.BestMatches is null) return null;
 
             var result = new List<TickerSearchMatch>(apiResponse.BestMatches.Count);
             foreach (var match in apiResponse.BestMatches)
@@ -80,12 +86,12 @@ internal sealed class AlphaVantageClient(
         catch (OperationCanceledException ex)
         {
             logger.LogDebug(ex, "Stock API search cancelled or timed out.");
-            return [];
+            return null;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Stock API search failed for keywords {Keywords}", keywords);
-            return [];
+            return null;
         }
     }
 
@@ -215,7 +221,7 @@ internal sealed class AlphaVantageClient(
     private sealed class AlphaVantageSymbolSearchResponse
     {
         [JsonPropertyName("bestMatches")]
-        public List<AlphaVantageSymbolSearchMatch> BestMatches { get; set; } = [];
+        public List<AlphaVantageSymbolSearchMatch>? BestMatches { get; set; }
     }
 
     private sealed class AlphaVantageSymbolSearchMatch

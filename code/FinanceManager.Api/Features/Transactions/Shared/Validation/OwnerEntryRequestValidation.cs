@@ -26,18 +26,15 @@ internal static class OwnerEntryRequestValidation
             modelState.AddModelError(nameof(contractorDetails), $"Contractor details must be at most {_maxTextLength} characters.");
     }
 
-    /// <summary>Resolves label ids in one pass over the label catalog. Returns null when an id is unknown.</summary>
+    /// <summary>Resolves the requested labels. Returns null when an id is unknown.</summary>
     public static async Task<List<FinancialLabel>?> ResolveLabels(
         IFinancialLabelsRepository labelsRepository, IReadOnlyCollection<int>? labelIds, CancellationToken cancellationToken)
     {
         if (labelIds is null || labelIds.Count == 0) return [];
 
-        var wanted = labelIds.ToHashSet();
-        List<FinancialLabel> labels = [];
-        await foreach (var label in labelsRepository.GetLabels(cancellationToken))
-            if (wanted.Remove(label.Id))
-                labels.Add(label);
+        var distinctIds = labelIds.Distinct().ToArray();
+        var labels = await labelsRepository.GetLabelsByIds(distinctIds, cancellationToken);
 
-        return wanted.Count == 0 ? labels : null;
+        return labels.Count == distinctIds.Length ? labels : null;
     }
 }

@@ -95,22 +95,11 @@ internal sealed class OpenFigiClient(
 
         var responseContent = await response.Content.ReadAsStringAsync(ct);
 
-        List<OpenFigiMappingResponse>? jobs;
-        try
-        {
-            jobs = JsonSerializer.Deserialize<List<OpenFigiMappingResponse>>(responseContent, _jsonOptions);
-        }
-        catch (JsonException ex)
-        {
-            logger.LogWarning(ex, "OpenFIGI returned unparseable content for {DebugLabel}", debugLabel);
-            return [];
-        }
-
-        if (jobs is null || jobs.Count == 0)
-        {
-            logger.LogDebug("OpenFIGI returned no results for {DebugLabel}", debugLabel);
-            return [];
-        }
+        var jobs = JsonSerializer.Deserialize<List<OpenFigiMappingResponse>>(responseContent, _jsonOptions);
+        // The v3 contract uses a warning for no match, and its example also shows the legacy error form.
+        if (jobs is null || jobs.Any(job => !string.IsNullOrWhiteSpace(job.Error)
+            && !string.Equals(job.Error, "No identifier found.", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("OpenFIGI did not return a successful mapping response.");
 
         // OpenFIGI v3 wraps each job's matches inside a "data" array; flatten across all jobs.
         var listings = new List<OpenFigiListing>();

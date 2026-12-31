@@ -24,8 +24,9 @@ public sealed class SharedDatabaseServers : IAsyncDisposable
 
     // Started by the first test that needs them and shared, so they must not end with that test's cancellation token.
     private static readonly Lazy<Task<bool>> _dockerAvailable = new(() => ProbeDocker(CancellationToken.None));
-    private static readonly Lazy<Task<string>> _postgres = new(() => StartPostgres(_postgresContainer, CancellationToken.None));
-    private static readonly Lazy<Task<string>> _sqlServer = new(() => StartSqlServer(_sqlServerContainer, CancellationToken.None));
+    private static readonly CancellationTokenSource _startupDeadline = new();
+    private static readonly Lazy<Task<string>> _postgres = new(() => StartPostgres(_postgresContainer, _startupDeadline.Token));
+    private static readonly Lazy<Task<string>> _sqlServer = new(() => StartSqlServer(_sqlServerContainer, _startupDeadline.Token));
 
     public static Task<bool> DockerAvailable(CancellationToken cancellationToken) => _dockerAvailable.Value.WaitAsync(cancellationToken);
 
@@ -39,8 +40,47 @@ public sealed class SharedDatabaseServers : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_postgres.IsValueCreated) await DockerExitCode(CancellationToken.None, "rm", "--force", _postgresContainer);
-        if (_sqlServer.IsValueCreated) await DockerExitCode(CancellationToken.None, "rm", "--force", _sqlServerContainer);
+        // Allow for SQL Server startup under emulation, but cancel a stuck docker run during teardown.
+        using var deadline = _startupDeadline;
+        deadline.CancelAfter(TimeSpan.FromMinutes(3));
+        await CleanupAsync([(_postgres, _postgresContainer), (_sqlServer, _sqlServerContainer)], RemoveContainer, deadline.Token);
+    }
+
+    private static async Task RemoveContainer(string name)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await Docker(timeout.Token, "rm", "--force", name);
+    }
+
+    internal static async ValueTask CleanupAsync(
+        (Lazy<Task<string>> Startup, string Container)[] servers, Func<string, Task> remove, CancellationToken deadline)
+    {
+        var errors = new List<Exception>();
+        foreach (var (startup, container) in servers)
+        {
+            if (!startup.IsValueCreated) continue;
+
+            try
+            {
+                await startup.Value.WaitAsync(deadline);
+            }
+            catch (Exception ex)
+            {
+                // Startup can fail after Docker creates the container.
+                errors.Add(new InvalidOperationException($"Startup failed for {container}.", ex));
+            }
+
+            try
+            {
+                await remove(container);
+            }
+            catch (Exception ex)
+            {
+                errors.Add(new InvalidOperationException($"Removal failed for {container}.", ex));
+            }
+        }
+
+        if (errors.Count > 0) throw new AggregateException(errors);
     }
 
     private static string NewName() => $"fm_{Guid.NewGuid():N}";

@@ -213,7 +213,7 @@ public class LoginService : ILoginService
         switch (response.StatusCode)
         {
             case HttpStatusCode.TooManyRequests:
-                return LoginResult.RateLimited(ParseRetryAfter(response));
+                return LoginResult.RateLimited(response.GetRetryAfter());
             case HttpStatusCode.Forbidden:
                 var message = await ReadTextBody(response);
                 return string.IsNullOrWhiteSpace(message)
@@ -221,26 +221,13 @@ public class LoginService : ILoginService
                     : LoginResult.LockedOut(message);
             // Only a demo sign-in can be refused this way. A proxy or host may answer 503 with Retry-After to anyone.
             case HttpStatusCode.ServiceUnavailable when isGuest && response.Headers.RetryAfter is not null:
-                return LoginResult.DemoUnavailable(ParseRetryAfter(response));
+                return LoginResult.DemoUnavailable(response.GetRetryAfter());
             default:
                 return LoginResult.Error();
         }
     }
 
     private static bool IsGuestLogin(string login) => string.Equals(login, "guest", StringComparison.OrdinalIgnoreCase);
-
-    private static TimeSpan ParseRetryAfter(HttpResponseMessage response)
-    {
-        var retryAfter = response.Headers.RetryAfter;
-        if (retryAfter?.Delta is TimeSpan delta)
-            return delta;
-        if (retryAfter?.Date is DateTimeOffset date)
-        {
-            var wait = date - DateTimeOffset.UtcNow;
-            return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
-        }
-        return TimeSpan.Zero;
-    }
 
     private async Task<string?> ReadTextBody(HttpResponseMessage response)
     {

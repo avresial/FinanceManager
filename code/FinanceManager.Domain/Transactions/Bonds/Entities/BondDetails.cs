@@ -21,17 +21,17 @@ public class BondDetails
     public List<BondCalculationMethod> CalculationMethods { get; set; } = [];
     public static Capitalization Capitalization => Capitalization.Annual;
 
-    /// <summary>
-    /// Stands for everything stored about the bond and its rates: the same content always has the same version. A change names
-    /// the version it is based on, so it cannot overwrite one that was made since.
-    /// </summary>
+    /// <summary>Advances with each saved change, including rate changes and Undo.</summary>
+    public long Revision { get; set; }
+
+    /// <summary>Identifies the content and revision the administrator saw.</summary>
     public string Version
     {
         get
         {
             IEnumerable<object?> content =
             [
-                Id, Name, Issuer, StartEmissionDate.DayNumber, EndEmissionDate.DayNumber, (int)Type, Currency?.Id, ToText(UnitValue),
+                Id, Revision, Name, Issuer, StartEmissionDate.DayNumber, EndEmissionDate.DayNumber, (int)Type, Currency?.Id, ToText(UnitValue),
                 .. CalculationMethods.OrderBy(rate => rate.Id).SelectMany(rate => new object?[] { rate.Id, (int)rate.DateOperator, rate.DateValue, ToText(rate.Rate) }),
             ];
             // With its length before it, no text can look like the end of one part and the start of the next.
