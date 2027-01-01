@@ -97,6 +97,21 @@ public class NavMenuTests
     }
 
     [Theory]
+    [InlineData("Assets", "Assets")]
+    [InlineData("Transactions/Import/cash", "Transactions")]
+    [InlineData("", "Dashboard")]
+    [InlineData("UserSettings", null)]
+    public async Task OnlyTheCurrentPage_HasTheFilledIcon(string path, string? expected)
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.CurrentPath, path).Add(x => x.DrawerIsOpen, true));
+
+        NavDestination[] destinations = [NavArea.App.Dashboard, .. NavArea.App.Groups.SelectMany(group => group.Items)];
+        Assert.Equal(destinations.Select(item => item.Title == expected ? item.CurrentIcon : item.Icon), cut.FindComponents<MudNavLink>().Select(link => link.Instance.Icon));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task LinkTooltips_OnlyWorkWhenCollapsed(bool drawerIsOpen)

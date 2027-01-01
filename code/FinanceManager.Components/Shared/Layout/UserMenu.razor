@@ -1,12 +1,12 @@
 @* The user's name and plan at the foot of the menu; opens Admin (or the way back to the app), Settings and Log out. *@
 @* While this menu is open, Escape closes it and not the phone overlay around it. *@
-<div class="fm-user" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_isOpen">
+<div class="@(DrawerIsOpen ? "fm-user" : "fm-user fm-user--collapsed")" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_isOpen">
     <MudTooltip Text="@Description" Disabled="@(DrawerIsOpen || _isOpen)" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
         @* MudMenu's own button is the only control. A button in ActivatorContent would sit inside a second focusable one, and a
            button outside the menu would lose its arrow keys. What it looks like is drawn over it below. *@
         <MudMenu @ref="_menu" Label="Account" AriaLabel="@($"Account menu {Description}".Trim())" Open="_isOpen" OpenChanged="OnOpenChangedAsync"
                  FullWidth="true" AnchorOrigin="Origin.TopLeft" TransformOrigin="Origin.BottomLeft" LockScroll="false" PopoverClass="fm-user-popover" data-testid="nav-user-menu"
-                 Class="@(NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "fm-user-menu--active" : null)">
+                 Class="@(IsOnSettings ? "fm-user-menu--active" : null)">
             @if (Area == NavArea.Admin)
             {
                 <MudMenuItem Icon="@Icons.Material.Outlined.AccountBalanceWallet" Href="/" data-testid="nav-finance-manager">Back to app</MudMenuItem>
@@ -23,7 +23,7 @@
         </MudMenu>
     </MudTooltip>
     <div class="fm-user-face" aria-hidden="true">
-        <span class="fm-user-initial">@Initial</span>
+        <span class="fm-user-initial @(IsOnSettings ? "fm-user-initial--active" : null)">@Initial</span>
         @if (DrawerIsOpen)
         {
             <span class="fm-user-text">
@@ -47,6 +47,8 @@
     [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
     [Parameter, EditorRequired] public string Plan { get; set; } = string.Empty;
     [Parameter] public EventCallback OnLogOut { get; set; }
+
+    private bool IsOnSettings => NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri));
 
     // Both are empty while the user is loading.
     private string Description => string.Join(", ", new[] { Name, Plan }.Where(part => part.Length > 0));

@@ -1,7 +1,7 @@
 .fm-user {
     position: relative;
     flex: 0 0 auto;
-    border-top: 1px solid var(--mud-palette-divider);
+    margin: 4px;
 }
 
 .fm-user ::deep .mud-menu {
@@ -11,21 +11,33 @@
 /* An empty surface: its label is the accessible name, and the face lies over it. */
 .fm-user ::deep .mud-menu-button-activator {
     width: 100%;
-    height: 60px;
-    border-radius: 0;
+    /* MudBlazor's 64px would stick out of the collapsed menu and let it scroll sideways. */
+    min-width: 0;
+    /* Room for the name and plan at large text sizes. */
+    height: max(48px, 2.12rem + 8px);
+    border-radius: 10px;
     font-size: 0;
 }
 
-.fm-user ::deep .mud-menu-button-activator[aria-expanded="true"] {
-    background: var(--fm-nested);
+.fm-user ::deep .mud-menu-button-activator:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: color-mix(in srgb, var(--mud-palette-text-primary) 8%, transparent);
 }
 
 .fm-user ::deep .fm-user-menu--active .mud-menu-button-activator {
-    background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+    background: var(--fm-primary-tint);
+}
+
+.fm-user ::deep .fm-user-menu--active .mud-menu-button-activator:hover {
+    background: color-mix(in srgb, var(--mud-palette-primary) 25%, transparent);
+}
+
+/* Settings is open: the mark of the current page, which has no room beside the initial. */
+.fm-user-initial--active {
+    box-shadow: 0 0 0 1px var(--mud-palette-background), 0 0 0 3px var(--fm-primary-text);
 }
 
 .fm-user ::deep .mud-menu-button-activator:focus-visible {
-    outline: 2px solid var(--mud-palette-text-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 
@@ -35,7 +47,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 8px 12px;
+    /* The initial is above the middle of the icons, and the name starts where their texts do. */
+    padding: 4px 8px 4px 3px;
     color: var(--mud-palette-text-primary);
     pointer-events: none;
 }
@@ -48,7 +61,10 @@
     border-radius: 50%;
     background: var(--mud-palette-primary);
     color: var(--mud-palette-primary-text);
+    /* Stays inside the circle at large text sizes. */
+    font-size: min(.875rem, 18px);
     font-weight: 700;
+    line-height: 1;
 }
 
 .fm-user-text {
@@ -70,4 +86,15 @@
     min-height: 1.3em;
     color: var(--mud-palette-text-secondary);
     font-size: .75rem;
+}
+
+/* A finger-sized width, like the links above; the initial stays in place. */
+@media (pointer: coarse) {
+    .fm-user--collapsed {
+        margin-inline: 1px;
+    }
+
+    .fm-user--collapsed .fm-user-face {
+        padding-left: 6px;
+    }
 }

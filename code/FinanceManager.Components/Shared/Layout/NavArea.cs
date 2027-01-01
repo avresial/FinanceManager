@@ -11,10 +11,10 @@ namespace FinanceManager.Components.Shared.Layout;
 /// <param name="BottomBar">The pages with their own place in the bottom bar.</param>
 public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Title, IReadOnlyList<NavDestination> Items)> Groups, IReadOnlyList<NavDestination> BottomBar)
 {
-    private static readonly NavDestination _adminDashboard = new("Dashboard", Icons.Material.Filled.Dashboard, "Admin/Dashboard", "nav-admin-dashboard");
-    private static readonly NavDestination _adminUsers = new("Users", Icons.Material.Filled.People, "Admin/Users", "nav-admin-users");
-    private static readonly NavDestination _adminAssets = new("Assets", Icons.Material.Filled.Inventory, "Admin/Assets", "nav-admin-assets");
-    private static readonly NavDestination _adminLogs = new("Logs", Icons.Material.Filled.ReportProblem, "Admin/Logs", "nav-admin-logs");
+    private static readonly NavDestination _adminDashboard = new("Dashboard", Icons.Material.Outlined.Dashboard, Icons.Material.Filled.Dashboard, "Admin/Dashboard", "nav-admin-dashboard");
+    private static readonly NavDestination _adminUsers = new("Users", Icons.Material.Outlined.People, Icons.Material.Filled.People, "Admin/Users", "nav-admin-users");
+    private static readonly NavDestination _adminAssets = new("Assets", Icons.Material.Outlined.Inventory2, Icons.Material.Filled.Inventory2, "Admin/Assets", "nav-admin-assets");
+    private static readonly NavDestination _adminLogs = new("Logs", Icons.Material.Outlined.ReportProblem, Icons.Material.Filled.ReportProblem, "Admin/Logs", "nav-admin-logs");
 
     /// <summary>The app with every link.</summary>
     public static readonly NavArea App = CreateApp(NavDestinations.Assets, NavDestinations.Liabilities);
@@ -23,18 +23,18 @@ public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Tit
 
     public static readonly NavArea Admin = new(_adminDashboard,
         [
-            ("People", [_adminUsers, new("Gift codes", Icons.Material.Filled.CardGiftcard, "Admin/GiftCodes", "nav-admin-gift-codes")]),
+            ("People", [_adminUsers, new("Gift codes", Icons.Material.Outlined.CardGiftcard, Icons.Material.Filled.CardGiftcard, "Admin/GiftCodes", "nav-admin-gift-codes")]),
             ("Catalog",
             [
-                new("Labels", Icons.Material.Filled.Label, "Admin/Labels", "nav-admin-labels"),
-                new("Bonds", Icons.Material.Filled.AccountBalance, "Admin/Bonds", "nav-admin-bonds"),
+                new("Labels", Icons.Material.Outlined.Label, Icons.Material.Filled.Label, "Admin/Labels", "nav-admin-labels"),
+                new("Bonds", Icons.Material.Outlined.AccountBalance, Icons.Material.Filled.AccountBalance, "Admin/Bonds", "nav-admin-bonds"),
                 _adminAssets,
-                new("Prices", Icons.Material.Filled.PriceCheck, "Admin/Prices", "nav-admin-prices"),
+                new("Prices", Icons.Material.Outlined.PriceCheck, Icons.Material.Filled.PriceCheck, "Admin/Prices", "nav-admin-prices"),
             ]),
             ("System",
             [
-                new("AI Providers", Icons.Material.Filled.SmartToy, "Admin/AiProviders", "nav-admin-aiproviders"),
-                new("Service Keys", Icons.Material.Filled.Key, "Admin/ServiceKeys", "nav-admin-servicekeys"),
+                new("AI Providers", Icons.Material.Outlined.SmartToy, Icons.Material.Filled.SmartToy, "Admin/AiProviders", "nav-admin-aiproviders"),
+                new("Service Keys", Icons.Material.Outlined.Key, Icons.Material.Filled.Key, "Admin/ServiceKeys", "nav-admin-servicekeys"),
                 _adminLogs,
             ]),
         ],
