@@ -1,0 +1,78 @@
+.fm-value-plot, .fm-value-drawing, .fm-value-drawing > svg, .fm-value-owed {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.fm-value-drawing > svg {
+    display: block;
+    overflow: visible;
+}
+
+.fm-value-band {
+    fill-opacity: .85;
+}
+
+.fm-value-band--soft {
+    fill-opacity: .16;
+}
+
+/* The colours below stay visible between the stripes, because the debt takes that much off them. */
+.fm-value-owed {
+    background: repeating-linear-gradient(135deg, var(--fm-value-cash) 0 2px, color-mix(in srgb, var(--mud-palette-background) 72%, transparent) 2px 6px);
+}
+
+.fm-value-drawing > i {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--mud-palette-divider);
+}
+
+.fm-value-drawing > .fm-value-zero {
+    border-color: var(--mud-palette-text-secondary);
+}
+
+.fm-value-lines path {
+    fill: none;
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+}
+
+.fm-value-lines .fm-value-total-outline {
+    stroke: var(--mud-palette-background);
+    stroke-width: 4px;
+}
+
+/* Over the chart, just above its line; the outline keeps an amount readable on any colour. */
+.fm-value-plot > span {
+    position: absolute;
+    left: var(--fm-tx-bleed, 2px);
+    transform: translateY(-100%);
+    padding-bottom: 2px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 13px;
+    color: var(--mud-palette-text-primary);
+    font-variant-numeric: tabular-nums;
+    paint-order: stroke;
+    -webkit-text-stroke: 3px var(--mud-palette-background);
+    stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .fm-value-drawing {
+        animation: fm-value-draw var(--fm-motion-draw) var(--fm-ease);
+    }
+}
+
+@keyframes fm-value-draw {
+    from {
+        clip-path: inset(-4px 100% -4px 0);
+    }
+
+    to {
+        clip-path: inset(-4px -4px -4px 0);
+    }
+}

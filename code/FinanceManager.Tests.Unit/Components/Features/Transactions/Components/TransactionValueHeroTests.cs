@@ -5,6 +5,7 @@ using FinanceManager.Components.Features.Transactions.Shared.Models;
 using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Contracts.Dashboard;
+using FinanceManager.Domain.Dashboard.Dtos;
 using FinanceManager.Domain.Identity.Services;
 using FinanceManager.Tests.Unit.Components.Features.Transactions.Insights;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,10 +16,10 @@ using System.Net.Http.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Features.Transactions.Components;
 
-public sealed class TransactionCashBalanceHeroTests
+public sealed class TransactionValueHeroTests
 {
-    private const string _key = "transactions-cash-balance:v1:7";
-    private const string _chart = "[data-testid='transaction-cash-balance-chart']";
+    private const string _key = "transactions-daily-values:v1:7";
+    private const string _chart = "[data-testid='transaction-values-chart']";
     private static readonly DateTime _start = new(2026, 9, 7, 0, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime _end = _start.AddMonths(3);
 
@@ -38,63 +39,6 @@ public sealed class TransactionCashBalanceHeroTests
         cut.WaitForAssertion(() => Assert.Contains("300.00 PLN", cut.Markup));
     }
 
-    [Fact]
-    public async Task OneCurrencyChangingToSeveral_LoadsOneChartAndKeepsTheChosenTabOnRefresh()
-    {
-        var calls = 0;
-        var backend = new Backend(() => ++calls switch
-        {
-            2 or 5 or 7 => Ok(200, several: true),
-            8 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)),
-            4 or 6 => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = JsonContent.Create(new TransactionCashBalanceDto([new("USD", 20, 0, 0)],
-                    [new(_start, 10), new(_end, 20)]))
-            }),
-            _ => Ok(200)
-        });
-        await using var context = CreateContext(backend);
-        var cut = Render(context);
-
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(_chart)));
-        cut.Render(parameters => parameters.Add(p => p.Currencies, new[] { "PLN", "USD" }));
-        cut.WaitForAssertion(() =>
-        {
-            Assert.Equal(2, cut.FindAll("[role=tab]").Count);
-            Assert.Contains("PLN", cut.Find("[role=tab][aria-selected=true]").TextContent);
-            Assert.Contains("in PLN", cut.Find(_chart).GetAttribute("aria-label"));
-            Assert.Contains("currencies=PLN", backend.Requests[2]);
-            Assert.DoesNotContain("USD", backend.Requests[2]);
-        });
-
-        cut.Find("[role=tab][aria-selected=true]").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "ArrowRight" });
-        cut.WaitForAssertion(() =>
-        {
-            Assert.Contains("20.00 USD", cut.Find("[role=tab][aria-selected=true]").TextContent);
-            Assert.Equal("-1", cut.Find("[role=tab][aria-selected=false]").GetAttribute("tabindex"));
-            Assert.Contains("in USD", cut.Find(_chart).GetAttribute("aria-label"));
-            Assert.Contains("currencies=USD", backend.Requests[3]);
-            Assert.DoesNotContain("PLN", backend.Requests[3]);
-        });
-
-        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
-        cut.WaitForAssertion(() =>
-        {
-            Assert.Equal(6, backend.Requests.Count);
-            Assert.Contains("currencies=USD", backend.Requests[5]);
-            Assert.Contains("in USD", cut.Find(_chart).GetAttribute("aria-label"));
-        });
-
-        // Fresh totals must not stand beside the chart from before the change.
-        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
-        cut.WaitForAssertion(() =>
-        {
-            Assert.Equal(8, backend.Requests.Count);
-            Assert.Contains("Couldn't load the USD balance chart.", cut.Markup);
-            Assert.Empty(cut.FindAll(_chart));
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -104,7 +48,7 @@ public sealed class TransactionCashBalanceHeroTests
         var calls = 0;
         var backend = new Backend(() => ++calls == 1 ? pending.Task : Ok(200));
         await using var context = CreateContext(backend);
-        var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.IsMobile, isMobile)
+        var cut = context.Render<TransactionValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.IsMobile, isMobile)
             .Add(x => x.Start, _start).Add(x => x.End, _end));
         // Nothing is known about this owner yet, and the chart still has its room.
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] .fm-hero-chart-space .mud-skeleton")));
@@ -121,13 +65,15 @@ public sealed class TransactionCashBalanceHeroTests
     }
 
     [Fact]
-    public async Task NothingEverHeld_TakesNoSpace()
+    public async Task NothingHeld_KeepsItsRoom_UnlessTheOwnerHasNothingAtAll()
     {
-        var backend = new Backend(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionCashBalanceDto([], [])) }));
+        var backend = new Backend(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionDailyValuesDto("PLN", [], [], new(_start.AddDays(-1), 0, 0, 0, 0), [new(_start, 0, 0, 0, 0)])) }));
         await using var context = CreateContext(backend);
-        var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start).Add(x => x.End, _end));
+        var cut = context.Render<TransactionValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start).Add(x => x.End, _end));
 
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid='balance-hero-frame']")));
+        cut.WaitForAssertion(() => Assert.Equal("Nothing held in this range.", cut.Find("[data-testid='balance-hero-frame'] [data-testid='transaction-values-empty']").TextContent));
+        cut.Render(p => p.Add(x => x.HideWhenEmpty, true));
+        Assert.Empty(cut.FindAll("[data-testid='balance-hero-frame']"));
     }
 
     [Fact]
@@ -135,14 +81,14 @@ public sealed class TransactionCashBalanceHeroTests
     {
         var pending = new TaskCompletionSource<HttpResponseMessage>();
         var backend = new Backend(() => pending.Task);
-        backend.Snapshots.Stored[_key] = new TransactionCashBalanceSnapshot
+        backend.Snapshots.Stored[_key] = new TransactionDailyValuesSnapshot
         {
             UserId = 7,
-            Scope = "2026-09-06:2026-12-07:",
-            Balance = Balance(900, false),
+            Scope = "::2026-09-06:2026-12-07",
+            Values = Values(900),
         };
         await using var context = CreateContext(backend);
-        var cut = context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7)
+        var cut = context.Render<TransactionValueHero>(p => p.Add(x => x.UserId, 7)
             .Add(x => x.Start, _start).Add(x => x.End, _end));
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='balance-hero-frame'] .fm-hero-chart-space .mud-skeleton")));
@@ -159,11 +105,11 @@ public sealed class TransactionCashBalanceHeroTests
     {
         var backend = new Backend(Fail);
         var snapshotTime = DateTime.UtcNow.AddMinutes(-2);
-        backend.Snapshots.Stored[_key] = new TransactionCashBalanceSnapshot
+        backend.Snapshots.Stored[_key] = new TransactionDailyValuesSnapshot
         {
             UserId = 7,
-            Scope = wrongScope ? "2026-09-06:2026-12-07:PLN" : "2026-09-07:2026-12-07:PLN",
-            Balance = Balance(900, false),
+            Scope = wrongScope ? ":PLN:2026-09-06:2026-12-07" : ":PLN:2026-09-07:2026-12-07",
+            Values = Values(900),
             FetchedAtUtc = snapshotTime,
         };
         if (!wrongScope)
@@ -180,11 +126,11 @@ public sealed class TransactionCashBalanceHeroTests
     {
         var backend = new Backend(Fail);
         var changedAt = DateTime.UtcNow;
-        backend.Snapshots.Stored[_key] = new TransactionCashBalanceSnapshot
+        backend.Snapshots.Stored[_key] = new TransactionDailyValuesSnapshot
         {
             UserId = 7,
-            Scope = "2026-09-07:2026-12-07:PLN",
-            Balance = Balance(900, false),
+            Scope = ":PLN:2026-09-07:2026-12-07",
+            Values = Values(900),
             FetchedAtUtc = changedAt.AddMinutes(-1),
         };
         // Another tab commits a transaction while this tab's snapshot read is pending.
@@ -196,7 +142,7 @@ public sealed class TransactionCashBalanceHeroTests
         await using var context = CreateContext(backend);
         var cut = Render(context);
 
-        cut.WaitForAssertion(() => Assert.Contains("Couldn't load cash balance.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Contains("Couldn't load the chart.", cut.Markup));
         Assert.DoesNotContain("900.00 PLN", cut.Markup);
     }
 
@@ -264,8 +210,46 @@ public sealed class TransactionCashBalanceHeroTests
         });
     }
 
-    private static IRenderedComponent<TransactionCashBalanceHero> Render(BunitContext context) =>
-        context.Render<TransactionCashBalanceHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReturningTomorrow_PaintsTheLastChartOfThePreset_AndKeepsItWhenTheRefreshFails(bool succeeds)
+    {
+        var pending = new TaskCompletionSource<HttpResponseMessage>();
+        var backend = new Backend(() => pending.Task);
+        backend.Snapshots.Stored[_key] = new TransactionDailyValuesSnapshot { UserId = 7, Scope = "::3M", Values = Values(900), FetchedAtUtc = DateTime.UtcNow };
+        await using var context = CreateContext(backend);
+        IReadOnlyList<TransactionKindDto>? held = null;
+        var cut = context.Render<TransactionValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Preset, "3M").Add(x => x.Start, _start.AddDays(1)).Add(x => x.End, _end.AddDays(1))
+            .Add(x => x.HeldKindsChanged, kinds => held = kinds));
+
+        cut.WaitForAssertion(() => Assert.Contains("900.00 PLN", cut.Markup));
+        Assert.Equal([TransactionKindDto.Cash], held);
+
+        pending.SetResult(await (succeeds ? Ok(300) : Fail()));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains(succeeds ? "300.00 PLN" : "900.00 PLN", cut.Markup);
+            Assert.Equal(succeeds ? 0 : 1, cut.FindAll("[data-testid='transaction-values-refresh-error']").Count);
+        });
+    }
+
+    [Fact]
+    public async Task KindsAndCurrencies_AreRequestedTogether()
+    {
+        var backend = new Backend(() => Ok(200));
+        await using var context = CreateContext(backend);
+        var cut = context.Render<TransactionValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start).Add(x => x.End, _end)
+            .Add(x => x.Kinds, [TransactionKind.Cash, TransactionKind.Bond]).Add(x => x.Currencies, ["PLN", "USD"]));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(_chart)));
+        var query = Assert.Single(backend.Requests);
+        Assert.Contains("kinds=Cash&kinds=Bond", query);
+        Assert.Contains("currencies=PLN&currencies=USD", query);
+    }
+
+    private static IRenderedComponent<TransactionValueHero> Render(BunitContext context) =>
+        context.Render<TransactionValueHero>(p => p.Add(x => x.UserId, 7).Add(x => x.Start, _start)
             .Add(x => x.End, _end).Add(x => x.Currencies, new[] { "PLN" }));
 
     private static BunitContext CreateContext(Backend backend)
@@ -285,12 +269,11 @@ public sealed class TransactionCashBalanceHeroTests
 
     private static Task<HttpResponseMessage> Fail() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 
-    private static Task<HttpResponseMessage> Ok(decimal value, bool several = false) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Balance(value, several)) });
+    private static Task<HttpResponseMessage> Ok(decimal value) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Values(value)) });
 
-    private static TransactionCashBalanceDto Balance(decimal value, bool several) => several
-        ? new([new("PLN", value, 0, 0), new("USD", 20, 0, 0)], [])
-        : new([new("PLN", value, 0, 0)], [new(_start, value), new(_end, value)]);
+    private static TransactionDailyValuesDto Values(decimal cash) => new("PLN", [], [TransactionKindDto.Cash], new(_start.AddDays(-1), cash, 0, 0, 0),
+        [new(_start, cash, 0, 0, 0), new(_end, cash, 0, 0, 0)]);
 
     private sealed class Backend(Func<Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {

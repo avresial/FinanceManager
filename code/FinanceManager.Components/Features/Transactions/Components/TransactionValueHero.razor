@@ -1,0 +1,40 @@
+<div data-testid="transaction-values">
+    @if (!IsBlank)
+    {
+        <BalanceHeroFrame IsMobile="IsMobile" IsStale="_isStale">
+            @if (_model is null)
+            {
+                @if (_failed)
+                {
+                    <BalanceHeroError Message="Couldn't load the chart." OnRetry="RefreshAsync" />
+                }
+                else
+                {
+                    <BalanceHeroLoading Label="Loading the chart" />
+                }
+            }
+            else
+            {
+                @if (_failed)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense Variant="Variant.Text" data-testid="transaction-values-refresh-error">
+                        <MudStack Row Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                            <span>Couldn't refresh the chart.</span>
+                            <MudButton Color="Color.Inherit" Size="Size.Small" OnClick="RefreshAsync">Retry</MudButton>
+                        </MudStack>
+                    </MudAlert>
+                }
+                @if (_model.Values.Kinds.Count == 0 || _model.Days == 0)
+                {
+                    <div class="fm-hero-fill fm-hero-message">
+                        <MudText Typo="Typo.body2" Class="fm-muted" data-testid="transaction-values-empty">@EmptyMessage</MudText>
+                    </div>
+                }
+                else
+                {
+                    <TransactionValueChart Model="_model" IsMobile="IsMobile" />
+                }
+            }
+        </BalanceHeroFrame>
+    }
+</div>
