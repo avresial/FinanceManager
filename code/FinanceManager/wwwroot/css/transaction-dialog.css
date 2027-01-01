@@ -23,7 +23,7 @@
 .fm-transaction-dialog .fm-view-toggle .mud-toggle-group {
     border: 0;
     border-radius: 10px;
-    background: var(--mud-palette-action-default-hover);
+    background: var(--fm-nested);
     padding: 2px;
 }
 

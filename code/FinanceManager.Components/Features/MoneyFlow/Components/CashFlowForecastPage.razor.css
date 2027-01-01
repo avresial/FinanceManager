@@ -16,7 +16,7 @@
 .fm-fcpage-error {
     /* The accent of TransactionsState. */
     --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 43%, var(--mud-palette-text-primary));
+    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 34%, var(--mud-palette-text-primary));
 }
 
 .fm-fcpage-stale {

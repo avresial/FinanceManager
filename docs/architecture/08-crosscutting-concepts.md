@@ -323,6 +323,17 @@ flowchart LR
 
 Both themes must keep muted text readable; production renders dark, local sandboxes render light.
 
+Each surface has one background colour. Use these values instead of writing new ones:
+
+| Surface | Value | Dark | Light |
+|---|---|---|---|
+| Page, app bar, bottom bar, navigation menu | `--mud-palette-background` | `#121212` | `#f5f5f5` |
+| Card | `--mud-palette-surface` | `#1e1e1e` | `#ffffff` |
+| Dialog, menu, side panel, tooltip | `--fm-raised` | `#2a2a2a` | `#ffffff` and a shadow |
+| Panel or input inside another surface | `--fm-nested` | 6% white | 4% black |
+
+`App.razor` holds the first two and [`app.css`](../../code/FinanceManager/wwwroot/css/app.css) the other two. Inside MudBlazor dialogs and popovers `--mud-palette-surface` already equals `--fm-raised`. [`index.html`](../../code/FinanceManager/wwwroot/index.html) repeats the page colour for the boot screen.
+
 ### Motion
 
 [`motion.css`](../../code/FinanceManager.Components/wwwroot/css/motion.css) holds the one easing (`--fm-ease`) and the durations, all taken from the Transactions page. Use these values instead of writing new ones.

@@ -23,7 +23,7 @@
     grid-template-columns: 1fr 1fr;
     padding: 3px;
     border-radius: 9px;
-    background: var(--mud-palette-action-default-hover);
+    background: var(--fm-nested);
 }
 
 .review-choice button {

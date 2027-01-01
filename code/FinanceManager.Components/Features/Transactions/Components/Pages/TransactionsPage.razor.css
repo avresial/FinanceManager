@@ -1,7 +1,7 @@
 .fm-txlog-scope {
-    --fm-tx-fill: var(--mud-palette-action-default-hover);
+    --fm-tx-fill: var(--fm-nested);
     --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 43%, var(--mud-palette-text-primary));
+    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 34%, var(--mud-palette-text-primary));
     /* Same cap as MaxWidth.Large on the other pages, so amounts stay close to their titles on wide screens. */
     box-sizing: border-box;
     max-width: 1280px;

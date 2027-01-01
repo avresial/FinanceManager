@@ -431,12 +431,36 @@ code {
     /* Pale amber Secondary (Cancel, Recalculate) reads at 1.4:1 on white, so its text/outlined buttons are
        neutral; the dark theme matches so the same action looks the same in both. */
     --fm-secondary-text: var(--mud-palette-text-secondary);
+    /* Dialogs, menus, side panels and tooltips. In the light theme only their shadow sets them apart from a card. */
+    --fm-raised: var(--mud-palette-surface);
+    /* A panel or input inside any other surface. */
+    --fm-nested: rgba(0, 0, 0, .04);
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
         --fm-primary-text: var(--mud-palette-primary);
+        --fm-raised: #2a2a2a;
+        --fm-nested: rgba(255, 255, 255, .06);
     }
+}
+
+/* MudBlazor paints these, and what is inside them, with the card colour. */
+.mud-dialog,
+.mud-popover,
+.mud-snackbar-surface,
+.mud-overlay-content > .mud-paper {
+    --mud-palette-surface: var(--fm-raised);
+}
+
+:root .mud-tooltip.mud-tooltip-default {
+    background: var(--fm-raised);
+    box-shadow: var(--mud-elevation-4);
+    color: var(--mud-palette-text-primary);
+}
+
+:root .mud-tooltip.mud-tooltip-default.mud-tooltip-arrow::after {
+    border-top-color: var(--fm-raised);
 }
 
 :root .mud-primary-text,

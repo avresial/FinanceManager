@@ -70,6 +70,8 @@
 
     // Text colours meet WCAG AA (4.5:1) on the card surface of their theme: MudBlazor's default Success/Error and
     // white text on amber did not (as low as 1.8:1). Money amounts, deltas and chips all read these palette entries.
+    // Backgrounds: the page, bars and menu share one colour and cards (Surface) stand out from it. --fm-raised and
+    // --fm-nested in app.css add dialogs, menus and side panels, and panels inside them; index.html repeats Background.
     private MudTheme MyCustomTheme = new MudTheme()
     {
         PaletteLight = new PaletteLight()
@@ -81,7 +83,15 @@
             Success = Colors.Green.Darken3,
             Error = Colors.Red.Darken3,
             Warning = Colors.Orange.Darken4,
-            AppbarBackground = Colors.Shades.White,
+            Background = "#f5f5f5",
+            AppbarBackground = "#f5f5f5",
+            DrawerBackground = "#f5f5f5",
+            Surface = "#ffffff",
+            LinesDefault = "rgba(0,0,0,0.12)",
+            TableLines = "rgba(0,0,0,0.12)",
+            Divider = "rgba(0,0,0,0.12)",
+            // MudBlazor's 0.54 black reads at 4.48:1 on the page.
+            TextSecondary = "rgba(0,0,0,0.60)",
         },
         PaletteDark = new PaletteDark()
         {
@@ -100,14 +110,16 @@
             WarningDarken = Colors.Orange.Lighten2,
             InfoDarken = Colors.Blue.Lighten3,
 
-            Background = Colors.Gray.Darken4,
+            Background = "#121212",
             // MudBlazor's default (#27272f) is blue-tinted next to the neutral greys used everywhere else.
-            BackgroundGray = "#303030",
-
-            AppbarBackground = Colors.Gray.Darken4,
-            DrawerBackground = Colors.Gray.Darken4,
-            Surface = Colors.Gray.Darken3,
-            // MudBlazor's 0.50 white reads at 3.9:1 on the Darken3 card surface; 0.60 reaches 4.8:1.
+            BackgroundGray = "#1e1e1e",
+            AppbarBackground = "#121212",
+            DrawerBackground = "#121212",
+            Surface = "#1e1e1e",
+            LinesDefault = "rgba(255,255,255,0.12)",
+            TableLines = "rgba(255,255,255,0.12)",
+            Divider = "rgba(255,255,255,0.12)",
+            // 6.8:1 on cards and 6.2:1 on raised surfaces.
             TextSecondary = "rgba(255,255,255,0.60)",
         },
     };
