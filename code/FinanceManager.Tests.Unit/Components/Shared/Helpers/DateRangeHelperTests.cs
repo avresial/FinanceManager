@@ -23,6 +23,36 @@ public class DateRangeHelperTests
         Assert.Equal(_now, range.End);
     }
 
+    [Theory]
+    [MemberData(nameof(OverviewRanges))]
+    public void GetOverviewRange_CoversWholeDaysUpToNow(string selection, DateTime start)
+    {
+        var range = DateRangeHelper.GetOverviewRange(selection, _now);
+
+        Assert.Equal((start, _now), range);
+        Assert.Equal(DateTimeKind.Utc, range.Start.Kind);
+    }
+
+    public static TheoryData<string, DateTime> OverviewRanges => new()
+    {
+        { "Month", new DateTime(_now.Year, _now.Month, 1) },
+        { "1M", _now.Date.AddDays(-30) },
+        { "3M", _now.Date.AddMonths(-3) },
+        { "6M", _now.Date.AddMonths(-6) },
+        { "YTD", new DateTime(_now.Year, 1, 1) },
+        { "1Y", _now.Date.AddYears(-1) },
+        // A choice that no longer exists falls back to the range the pages open with.
+        { "Quarter", _now.Date.AddDays(-30) },
+    };
+
+    [Fact]
+    public void OneMonth_IsTheRangeThePagesOpenWith()
+    {
+        Assert.Equal(DateRangeHelper.GetDefaultOverviewRange(_now), DateRangeHelper.GetOverviewRange("1M", _now));
+        Assert.Equal(DateRangeHelper.GetDefaultDashboardRange(_now), DateRangeHelper.GetDashboardRange("1M", _now));
+        Assert.Equal(DateRangeHelper.GetOverviewRange("3M", _now), DateRangeHelper.GetDashboardRange("3M", _now));
+    }
+
     [Fact]
     public void GetRange_CustomRangeClampsFutureEnd()
     {

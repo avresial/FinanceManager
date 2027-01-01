@@ -1,8 +1,6 @@
 @using FinanceManager.Components.Features.Dashboard.Models
 
 <SectionContent SectionName="page-actions">
-    @* Hidden rather than removed while arranging: the page's own controls, such as the date range, keep their state. *@
-    <div style="@(_isArranging ? "display:none" : "display:contents")">@Actions</div>
     @if (_isArranging)
     {
         <MudButton Variant="Variant.Text" Disabled="@CardVisibility.IsDefault(Cards, Page)"
@@ -16,6 +14,9 @@
                        aria-label="@($"Customize {Page}")" title="@($"Customize {Page}")" data-testid="arrange-start" />
     }
 </SectionContent>
+
+@* Hidden rather than removed while arranging: the page's own controls, such as the date range, keep their state. *@
+<div style="@(_isArranging ? "display:none" : "display:contents")">@Actions</div>
 
 @if (IsLoading && !_isArranging)
 {

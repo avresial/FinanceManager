@@ -12,8 +12,7 @@
         <ChildContent>
             <DashboardCardGrid Page="liabilities" Cards="_cards">
                 <Actions>
-                    <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"
-                                         InitialCustomStart="@StartDate" InitialCustomEnd="@EndDate" />
+                    <OverviewRangeSelector Ranges="_ranges" Start="StartDate" End="EndDate" DateChanged="DateChanged" />
                 </Actions>
                 <CardContent Context="cardId">
                     <RefreshingCardFrame IsRefreshing="@_refreshingCards.Contains(cardId)">

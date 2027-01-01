@@ -12,7 +12,6 @@ using FinanceManager.Components.Features.Portfolio.Components;
 using FinanceManager.Components.Shared.Services;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Identity.Services;
-using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -31,9 +30,8 @@ public class OverviewPagesInitialRangeTests
     {
         await using var context = CreateContext();
         var before = DateTime.UtcNow;
-        var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
         var cut = context.Render<AssetsPage>();
-        Assert.NotNull(actions.FindComponent<Stub<DashboardDatePicker>>());
+        Assert.NotNull(cut.FindComponent<Stub<OverviewRangeSelector>>());
         var after = DateTime.UtcNow;
 
         AssertDefaultOverviewRange(before, after, () => cut.Instance.StartDate, () => cut.Instance.EndDate);
@@ -46,9 +44,8 @@ public class OverviewPagesInitialRangeTests
     {
         await using var context = CreateContext();
         var before = DateTime.UtcNow;
-        var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
         var cut = context.Render<LiabilitiesPage>();
-        Assert.NotNull(actions.FindComponent<Stub<DashboardDatePicker>>());
+        Assert.NotNull(cut.FindComponent<Stub<OverviewRangeSelector>>());
         var after = DateTime.UtcNow;
 
         AssertDefaultOverviewRange(before, after, () => cut.Instance.StartDate, () => cut.Instance.EndDate);
@@ -95,7 +92,7 @@ public class OverviewPagesInitialRangeTests
         context.ComponentFactories.AddStub<FeeDragCard>();
         context.ComponentFactories.AddStub<LiabilitiesTimeSeriesCard>();
         context.ComponentFactories.AddStub<LiabilitiesDistributionOverviewCard>();
-        context.ComponentFactories.AddStub<DashboardDatePicker>();
+        context.ComponentFactories.AddStub<OverviewRangeSelector>();
         return context;
     }
 }

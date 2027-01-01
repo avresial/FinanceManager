@@ -1,0 +1,12 @@
+.fm-overview-range {
+    margin-bottom: 8px;
+}
+
+/* Dates that span two years push the buttons onto a second line here. They always stand there, so that choosing
+   another range does not move the buttons away from the finger. */
+@media (max-width: 399.98px) {
+    .fm-overview-range ::deep .fm-range-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
