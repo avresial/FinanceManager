@@ -161,7 +161,7 @@ flowchart TB
 - Positions and walk: `OwnerLedgerWalkTests` (Tests.Unit/Domain), `SqliteOwnerLedgerReadTests`, `SqliteOwnerEntryRepositoryTests`, `OwnerEntryPostingTimeTests`.
 - History: `TransactionLogServiceTests`, `TransactionLogPagingTests`, `TransactionLogSearchTests`, `TransactionLogHasAnyTests`, [OwnerRunningTotalsTests](../../../code/FinanceManager.Tests.Integration/Repositories/OwnerRunningTotalsTests.cs).
 - Top movers: `TransactionTopMoversServiceTests`, `TransactionLogControllerTopMoversTests`, `TransactionLogTopMoversTests`, and `TransactionLogSearchTests.TopMoversRankEachCurrencyByValueInTheDatabase` on every provider.
-- Daily values: `TransactionDailyValuesServiceTests`, `InvestmentDailyValuesTests`, `TransactionDailyValuesTests`.
+- Daily values: `TransactionDailyValuesServiceTests`, `InvestmentDailyValuesTests`, `TransactionDailyValuesTests`; their chart: `TransactionValueHeroTests`, `TransactionValueChartTests`, `TransactionValueChartModelTests`.
 - Deletion: `UserDeletionTests`.
 
 ## Detailed rules
@@ -219,7 +219,7 @@ The page and the card share their presentation: [`TransactionDayGroup.Build`](..
 - **Cash owed** sums the currencies below zero on that day, so it is zero or negative.
 - **Left out.** A day is `IsPartial` when a currency without a rate or a holding without a price or known purchase cost is missing from it. `MissingCurrencies` and `MissingHoldings` name them. A part is null when something was held but none of it could be valued, and zero when nothing was held.
 - **Rounding.** Each part is rounded to two decimals and the total is their sum. Net worth rounds the sum instead, so the two can differ by 0.02.
-- **One kind.** Bonds and investments alone also carry capital, and investments the benchmark, from the [value hero read](portfolio-valuation.md).
+- **One kind.** Bonds and investments alone also carry capital, and investments the benchmark, from the [holdings value read](portfolio-valuation.md).
 
 ### User deletion
 

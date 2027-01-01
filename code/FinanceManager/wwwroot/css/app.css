@@ -531,6 +531,10 @@ code {
     --fm-raised: var(--mud-palette-surface);
     /* A panel or input inside any other surface. */
     --fm-nested: rgba(0, 0, 0, .04);
+    /* What a value is made of in the Transactions chart. Cash is the balance charts' amber (BalanceChartColors). */
+    --fm-value-cash: #d38d00;
+    --fm-value-bonds: #00897b;
+    --fm-value-investments: #4a4bb0;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -538,6 +542,9 @@ code {
         --fm-primary-text: var(--mud-palette-primary);
         --fm-raised: #2a2a2a;
         --fm-nested: rgba(255, 255, 255, .06);
+        --fm-value-cash: #ffab00;
+        --fm-value-bonds: #2fa79b;
+        --fm-value-investments: #7678d8;
     }
 }
 

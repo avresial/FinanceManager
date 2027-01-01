@@ -347,6 +347,14 @@ There is one amber, one red and one warning orange. Use these values instead of 
 | Error, destructive action | `--mud-palette-error` | `#ef9a9a` | `#c62828` |
 | Warning | `--mud-palette-warning` | `#ffb74d` | `#b23c00` |
 
+The types in a value chart keep their colour wherever they are drawn, alone or together. A colour here always has a name beside it:
+
+| Role | Value | Dark | Light |
+|---|---|---|---|
+| Cash (striped for cash owed) | `--fm-value-cash` | `#ffab00` | `#d38d00` |
+| Bonds | `--fm-value-bonds` | `#2fa79b` | `#00897b` |
+| Investments | `--fm-value-investments` | `#7678d8` | `#4a4bb0` |
+
 Small icons next to a visible label, such as the label chips, the round transaction icons and the empty states, stay bright amber in the light theme. This is the product owner's choice: they are below 3:1 there, so the label must carry the meaning. An icon without a label, such as an icon-only button, uses `--fm-primary-text`.
 
 Derive other tints and hover shades from them with `color-mix`. The consent page repeats the ambers too. Charts, the diversification bands and merchant logos have their own colours; [`AccentColorSourceTests`](../../code/FinanceManager.Tests.Unit/Pwa/AccentColorSourceTests.cs) lists the stylesheets that may write one.

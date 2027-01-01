@@ -11,31 +11,6 @@
     margin-bottom: 12px;
 }
 
-/* The Bonds/Investments switch takes its row from the chart, so the section stays as tall as without it. */
-.fm-tx-balance--with-kinds {
-    --fm-hero-taken: 44px;
-}
-
-.fm-tx-holdings-kinds {
-    display: flex;
-    margin-left: -6px;
-    color: var(--mud-palette-text-secondary);
-}
-
-.fm-tx-holdings-kinds ::deep .fm-tx-holdings-kind {
-    min-height: 44px;
-    padding: 0 10px;
-    border-radius: 8px;
-    color: inherit;
-    text-transform: none;
-    font-weight: 600;
-}
-
-.fm-tx-holdings-kinds ::deep [aria-pressed="true"] {
-    background: var(--fm-primary-tint);
-    color: var(--fm-primary-text);
-}
-
 .fm-tx-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
