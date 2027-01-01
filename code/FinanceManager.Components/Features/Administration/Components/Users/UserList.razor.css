@@ -30,7 +30,7 @@
     padding: 0 48px 0 42px;
     border: 0;
     border-radius: 8px;
-    background: var(--fill);
+    background: var(--fm-nested);
 }
 
 .fm-users-search input::placeholder {
@@ -74,7 +74,7 @@
 }
 
 .fm-users-filter option {
-    background: var(--raised);
+    background: var(--fm-raised);
     color: var(--strong);
 }
 
@@ -193,7 +193,7 @@ li {
     .fm-users-filter select:hover,
     .fm-users-row:not([aria-expanded="true"]):hover,
     .fm-users-more:hover {
-        background: var(--fill);
+        background: var(--fm-nested);
     }
 }
 

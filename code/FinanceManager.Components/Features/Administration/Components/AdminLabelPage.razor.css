@@ -81,7 +81,7 @@
     max-width: min(420px, 100vw - 32px);
     padding: 6px 12px;
     border-radius: 8px;
-    background: var(--mud-palette-background);
+    background: var(--fm-raised);
     box-shadow: 0 0 0 1px var(--mud-palette-error), 0 4px 16px rgb(0 0 0 / 30%);
     color: var(--mud-palette-error);
     font-size: 13px;
@@ -193,7 +193,7 @@
 }
 
 .fm-label-spending option {
-    background: var(--mud-palette-background);
+    background: var(--fm-raised);
     color: var(--mud-palette-text-primary);
 }
 

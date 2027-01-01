@@ -65,12 +65,12 @@ h3 {
     padding: 0 9px;
     border: 1px solid var(--field-line);
     border-radius: 7px;
-    background: var(--soft);
+    background: var(--fm-nested);
     font-size: 16px;
 }
 
 .fm-bond ::deep option {
-    background: var(--raised);
+    background: var(--fm-raised);
     color: var(--strong);
 }
 
@@ -287,7 +287,7 @@ footer {
 
 @media (hover: hover) {
     .fm-bond ::deep button:hover:enabled:not(.fm-bond-save) {
-        background-color: var(--soft);
+        background-color: var(--fm-nested);
     }
 
     .fm-bond ::deep .fm-bond-save:hover:enabled {

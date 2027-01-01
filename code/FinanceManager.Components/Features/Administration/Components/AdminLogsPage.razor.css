@@ -6,14 +6,12 @@
     --log-dim: var(--mud-palette-text-secondary);
     --log-line: var(--mud-palette-divider);
     --log-fill: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
-    --log-panel: color-mix(in srgb, var(--mud-palette-text-primary) 5%, var(--mud-palette-background));
     color: #333;
     font-size: 14px;
 }
 
 @media (prefers-color-scheme: dark) {
     .fm-logs {
-        --log-panel: #2e2e2e;
         --log-amber: #ffb938;
         color: #e2e2e2;
     }
@@ -188,7 +186,7 @@
     overscroll-behavior: contain;
     scrollbar-width: thin;
     border-radius: 16px;
-    background: var(--log-panel);
+    background: var(--fm-raised);
     box-shadow: 0 0 0 1px var(--log-line), 0 6px 28px rgba(0, 0, 0, .23);
     transform: translateX(calc(100% + 40px));
     opacity: 0;

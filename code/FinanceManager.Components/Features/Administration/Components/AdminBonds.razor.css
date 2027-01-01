@@ -3,10 +3,8 @@
     --dim: #666;
     --ink: #875700;
     --bad: #ac2922;
-    --line: rgba(0, 0, 0, .13);
+    --line: var(--mud-palette-lines-default);
     --field-line: #888;
-    --soft: rgba(0, 0, 0, .032);
-    --raised: var(--mud-palette-background);
     --card-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .19);
     /* Softer at the start than --fm-ease, because the card covers a long way. */
     --card-ease: cubic-bezier(.4, 0, .1, 1);
@@ -23,9 +21,6 @@
         --dim: #b8b8b8;
         --ink: #ffb938;
         --bad: #ffa39b;
-        --line: rgba(255, 255, 255, .133);
-        --soft: rgba(255, 255, 255, .043);
-        --raised: #2e2e2e;
     }
 }
 
@@ -66,7 +61,7 @@
     max-height: calc(100dvh - var(--fm-appbar-space) - 24px);
     overflow: hidden;
     border-radius: 16px;
-    background: var(--raised);
+    background: var(--fm-raised);
     box-shadow: var(--card-shadow);
     opacity: 0;
     transform: translateX(calc(100% + 40px));
@@ -89,7 +84,7 @@
     width: 42px;
     height: 42px;
     border-radius: 7px;
-    background: var(--raised);
+    background: var(--fm-raised);
 }
 
 .fm-bonds-back {
@@ -97,16 +92,18 @@
 }
 
 @media (hover: hover) {
-    .fm-bonds-close:hover,
+    .fm-bonds-close:hover {
+        background: color-mix(in srgb, var(--strong) 6%, var(--fm-raised));
+    }
+
     .fm-bonds-back:hover {
-        background: color-mix(in srgb, var(--strong) 6%, var(--raised));
+        background: var(--fm-nested);
     }
 }
 
 /* Under 1280 px there is no room for both: the card covers the whole page. */
 @media (max-width: 1279.98px) {
     .fm-bonds-panel {
-        --raised: var(--mud-palette-background);
         z-index: calc(var(--mud-zindex-appbar) + 1);
         inset: 0;
         flex-direction: column;
@@ -114,6 +111,7 @@
         max-height: none;
         padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
         border-radius: 0;
+        background: var(--mud-palette-background);
         box-shadow: none;
         opacity: 1;
         transform: translateY(100%);
