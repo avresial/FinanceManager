@@ -498,6 +498,24 @@ code {
     border-color: var(--mud-palette-lines-inputs) !important;
 }
 
+/* MudBlazor paints a focused field's label in the palette amber (1.8:1 on white). Its error colour stays. #1662 */
+:root .mud-input:focus-within ~ label.mud-input-label.mud-input-label-inputcontrol:not(.mud-input-error) {
+    color: var(--fm-primary-text);
+}
+
+/* MudBlazor fades placeholders to 42% of the text colour (about 2:1); the muted text colour stays readable. #1662 */
+:root .mud-input > :is(input, textarea, div).mud-input-root:not(:disabled)::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
+}
+
+/* Info alerts write in a darker info blue, which only reaches 3.7:1 in the light theme; the icon keeps the colour. #1662 */
+@media (prefers-color-scheme: light) {
+    :root .mud-alert-text-info {
+        color: var(--mud-palette-text-primary);
+    }
+}
+
 /* ApexCharts writes a fixed mid-grey into each axis label; the theme's secondary text colour keeps the labels
    legible on both card surfaces (2.6:1 → 4.8:1 in dark mode). CSS fill wins over the SVG attribute. */
 .apexcharts-xaxis-label,
