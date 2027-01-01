@@ -3,7 +3,9 @@
 
 <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#ffb300" />
+    <!-- The browser bar takes the page colour of the system theme (App.razor Background). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f5" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#121212" />
     <title>FinanceManager</title>
     <base href="/" />
 
@@ -58,11 +60,11 @@
         :root {
             /* The palette's Background (App.razor), so the page keeps its colour when the app takes over. */
             --app-bg: #f5f5f5;
-            --app-text: #111827;
-            --app-text-muted: #5f6673;
-            --app-spinner: #0d6efd;
-            /* bootstrap primary */
-            --app-ring-track: #e5e7eb;
+            --app-text: #212121;
+            --app-text-muted: #616161;
+            /* The palette's Primary (App.razor). */
+            --app-spinner: #ffb300;
+            --app-ring-track: #e0e0e0;
         }
 
         /* Keep a non-white background even after preload ends; MudBlazor theme variables take over when available */
@@ -76,10 +78,10 @@
         @media (prefers-color-scheme: dark) {
             :root {
                 --app-bg: #121212;
-                --app-text: #e6eef8;
-                --app-text-muted: #94a3b8;
-                --app-spinner: #66a3ff;
-                --app-ring-track: #3a3f46;
+                --app-text: #e0e0e0;
+                --app-text-muted: #a0a0a0;
+                --app-spinner: #ffa000;
+                --app-ring-track: #333333;
             }
         }
 
