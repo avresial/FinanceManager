@@ -1,36 +1,104 @@
 /* Takes the height the user button leaves, and scrolls when the window is short. */
 .fm-nav {
+    /* Capped, so an icon still fits the collapsed menu at large text sizes. */
+    --fm-nav-icon: min(1.25rem, 28px);
+    --fm-nav-heading-line: calc(.75rem * 1.43);
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden auto;
-    padding-block: 8px;
+    padding-block: 3px 8px;
+    scrollbar-width: thin;
+}
+
+/* A scrollbar would take a third of the collapsed menu and push the icons aside. */
+.fm-nav--collapsed {
+    scrollbar-width: none;
+}
+
+.fm-nav ::deep .fm-brand {
+    padding: 4px 13px 8px;
+    white-space: nowrap;
+}
+
+.fm-nav--collapsed ::deep .fm-brand {
+    padding-inline: 0;
+    font-size: min(1.25rem, 22px);
+    /* The line of the open menu, so the links keep their place. */
+    line-height: 2rem;
+    text-align: center;
+}
+
+.fm-nav ::deep .fm-nav-heading {
+    padding: 12px 13px 2px;
+    color: var(--mud-palette-text-secondary);
+    font-size: .75rem;
+    font-weight: 500;
+    line-height: var(--fm-nav-heading-line);
+    white-space: nowrap;
+}
+
+/* As high as the heading it stands for, so the icons do not move when the menu collapses. */
+.fm-nav ::deep .fm-nav-divider {
+    width: auto;
+    margin: calc(var(--fm-nav-heading-line) / 2 + 12px) 12px calc(var(--fm-nav-heading-line) / 2 + 1px);
+    border-color: var(--mud-palette-lines-default);
+}
+
+/* The account menu's shape. The icon keeps the same middle, and the text the same start, at every text size. */
+.fm-nav ::deep .mud-navmenu .mud-nav-link {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: calc(100% - 8px);
+    min-height: max(36px, 1.26rem);
+    margin: 1px 4px;
+    padding: 0 8px 0 calc(19px - var(--fm-nav-icon) / 2);
+    border-radius: 10px;
+    line-height: 1.4;
 }
 
 .fm-nav ::deep .mud-nav-link:not([aria-current]) {
     color: var(--mud-palette-text-primary);
 }
 
-.fm-nav ::deep .fm-brand {
-    padding: 4px 16px 8px;
-    white-space: nowrap;
-}
-
-.fm-nav--collapsed ::deep .fm-brand {
-    padding-inline: 0;
-    text-align: center;
-}
-
-.fm-nav ::deep .fm-nav-heading {
-    padding: 12px 16px 2px;
+.fm-nav ::deep .mud-nav-link .mud-nav-link-icon {
     color: var(--mud-palette-text-secondary);
-    font-size: .75rem;
-    font-weight: 500;
+    font-size: var(--fm-nav-icon);
+}
+
+.fm-nav ::deep .mud-nav-link .mud-nav-link-text {
+    margin-inline-start: calc(28px - var(--fm-nav-icon) / 2);
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* MudBlazor's own hover shade hardly shows on the dark theme. */
+.fm-nav ::deep .mud-navmenu .mud-nav-link:is(:hover, :focus-visible):not([aria-current]) {
+    background-color: color-mix(in srgb, var(--mud-palette-text-primary) 8%, transparent);
 }
 
 .fm-nav ::deep .mud-navmenu .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) {
-    background-color: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
+    background-color: var(--fm-primary-tint);
     font-weight: 500;
+}
+
+@media (hover: hover) {
+    .fm-nav ::deep .mud-navmenu .mud-nav-link[aria-current]:hover:not(.mud-nav-link-disabled) {
+        background-color: color-mix(in srgb, var(--mud-palette-primary) 25%, transparent);
+    }
+}
+
+/* Not every icon has a filled form, so this mark shows the current page without relying on colour. */
+.fm-nav ::deep .mud-nav-link[aria-current]::before {
+    content: "";
+    position: absolute;
+    top: calc(50% - 8px);
+    left: 3px;
+    width: 3px;
+    height: 16px;
+    border-radius: 2px;
+    background: currentColor;
 }
 
 .fm-nav ::deep .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) .mud-nav-link-icon {
@@ -39,12 +107,16 @@
 
 .fm-nav ::deep .mud-nav-link:focus-visible,
 .fm-nav ::deep .fm-brand:focus-visible {
-    outline: 2px solid var(--mud-palette-text-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 
+.fm-nav ::deep .fm-brand:focus-visible {
+    border-radius: 14px;
+}
+
 /* Only the icon shows; the text stays as the link's accessible name. */
-.fm-nav--collapsed ::deep .mud-nav-link-text {
+.fm-nav--collapsed ::deep .mud-nav-link .mud-nav-link-text {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -53,8 +125,29 @@
     white-space: nowrap;
 }
 
+/* The phone menu stops growing with the text before the page beside it is gone. */
+@media (max-width: 959.98px) {
+    .fm-nav ::deep .fm-brand {
+        font-size: min(1.25rem, 8.5vw);
+    }
+}
+
 @media (pointer: coarse), (max-width: 959.98px) {
-    .fm-nav ::deep .mud-nav-link {
+    .fm-nav ::deep .mud-navmenu .mud-nav-link {
         min-height: 44px;
+        margin-block: 0;
+    }
+}
+
+/* A finger-sized width too; the icon stays in the middle. */
+@media (pointer: coarse) {
+    .fm-nav--collapsed ::deep .mud-navmenu .mud-nav-link {
+        width: calc(100% - 2px);
+        margin-inline: 1px;
+        padding-left: calc(22px - var(--fm-nav-icon) / 2);
+    }
+
+    .fm-nav--collapsed ::deep .mud-nav-link[aria-current]::before {
+        left: 6px;
     }
 }

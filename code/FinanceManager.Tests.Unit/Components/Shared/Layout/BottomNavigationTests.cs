@@ -1,6 +1,7 @@
 using Bunit;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Domain.MoneyFlow.Entities;
+using MudBlazor;
 using MudBlazor.Services;
 using System.Security.Claims;
 
@@ -79,20 +80,32 @@ public class BottomNavigationTests
     }
 
     [Fact]
+    public async Task OnlyTheCurrentPage_HasTheFilledIcon()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.CurrentPath, "Assets"));
+
+        Assert.Equal(
+            [NavDestinations.Dashboard.Icon, NavDestinations.Transactions.Icon, NavDestinations.Subscriptions.Icon, NavDestinations.Assets.CurrentIcon],
+            cut.FindComponents<MudIcon>().Take(4).Select(icon => icon.Instance.Icon));
+    }
+
+    [Fact]
     public async Task More_ReportsTheMenuState_AndTheOpenMenuTakesTheBarOutOfReach()
     {
         await using var context = CreateContext();
         var opened = 0;
         var cut = context.Render<BottomNavigation>(parameters => parameters.Add(x => x.Area, NavArea.App).Add(x => x.CurrentPath, "").Add(x => x.OnMore, () => opened++));
         Assert.Equal("false", cut.Find("button").GetAttribute("aria-expanded"));
-        Assert.False(cut.Find("nav").HasAttribute("inert"));
+        Assert.False(cut.Find(".fm-bottom-nav").HasAttribute("inert"));
 
         cut.Find("button").Click();
         cut.Render(parameters => parameters.Add(x => x.MenuIsOpen, true));
 
         Assert.Equal(1, opened);
         Assert.Equal("true", cut.Find("button").GetAttribute("aria-expanded"));
-        Assert.True(cut.Find("nav").HasAttribute("inert"));
+        Assert.True(cut.Find(".fm-bottom-nav").HasAttribute("inert"));
     }
 
     private static BunitContext CreateContext()

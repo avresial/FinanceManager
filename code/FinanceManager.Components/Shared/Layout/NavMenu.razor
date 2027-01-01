@@ -16,7 +16,7 @@
                 }
                 else
                 {
-                    <MudDivider Class="my-1" />
+                    <MudDivider Class="fm-nav-divider" />
                 }
                 @foreach (var item in items)
                 {
@@ -29,11 +29,12 @@
 
 @code {
     [Parameter, EditorRequired] public NavArea Area { get; set; } = default!;
+    [Parameter, EditorRequired] public string CurrentPath { get; set; } = string.Empty;
     [Parameter] public bool DrawerIsOpen { get; set; }
 
     private RenderFragment Link(NavDestination item) =>
         @<MudTooltip @key="item.TestId" Text="@item.Title" Disabled="DrawerIsOpen" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
-            <MudNavLink Icon="@item.Icon" Href="@item.Href" Match="@(item.Href.Length == 0 ? NavLinkMatch.All : NavLinkMatch.Prefix)"
+            <MudNavLink Icon="@(item.Matches(CurrentPath) ? item.CurrentIcon : item.Icon)" Href="@item.Href" Match="@(item.Href.Length == 0 ? NavLinkMatch.All : NavLinkMatch.Prefix)"
                         data-testid="@item.TestId">@item.Title</MudNavLink>
         </MudTooltip>;
 }

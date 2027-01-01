@@ -37,18 +37,23 @@ a, .btn-link {
 }
 */
 
-/* What the bottom navigation bar takes from the bottom of the screen, safe area included. Everything that sits at the
-   bottom adds it; pages without the bar (login, landing) only keep clear of the home indicator. */
+/* What the bottom navigation bar takes from the bottom of the screen, safe area included: its height up to its outline, which
+   messages stand on, and the space up to where the page fades out above it, which the end of the page keeps clear of.
+   Pages without the bar (login, landing) only keep clear of the home indicator. */
 :root {
     --fm-safe-top: env(safe-area-inset-top, 0px);
     --fm-safe-bottom: env(safe-area-inset-bottom, 0px);
-    --fm-bottom-bar-space: var(--fm-safe-bottom);
+    --fm-bottom-bar-height: var(--fm-safe-bottom);
+    --fm-bottom-bar-fade: 0px;
+    --fm-bottom-bar-space: calc(var(--fm-bottom-bar-height) + var(--fm-bottom-bar-fade));
     /* What the app bar takes from the top: a dense one is three quarters of MudBlazor's height. */
     --fm-appbar-space: calc(var(--mud-appbar-height, 64px) * 3 / 4 + var(--fm-safe-top));
 }
 
 :root:has(.fm-bottom-nav) {
-    --fm-bottom-bar-space: calc(57px + var(--fm-safe-bottom));
+    /* The bar floats 8px above the edge of the screen, or right above the home indicator. */
+    --fm-bottom-bar-height: calc(56px + max(8px, var(--fm-safe-bottom)));
+    --fm-bottom-bar-fade: 16px;
     /* Keeps an element focused from the keyboard clear of the bar. */
     scroll-padding-bottom: var(--fm-bottom-bar-space);
 }
@@ -93,10 +98,32 @@ body {
 /* The open desktop menu: its longest line, "FinanceManager", and room beside it. MudBlazor places the app bar and the page from
    this variable too, so it is set on their shared parent. In rem because the text grows with the browser's text size;
    the minimum keeps room for the user's name and plan at small sizes, where the avatar, arrow and gaps stay the same.
-   The phone menu keeps MudBlazor's width. The account menu opens outside the layout and is as wide. */
+   The gap around the floating panel is part of it, so the page starts where it would beside a bar without one.
+   The account menu opens outside the layout and needs the same width. */
 .mud-layout:has(> .fm-menu-drawer.mud-drawer-mini),
 body:has(.fm-menu-drawer.mud-drawer-mini) .fm-user-popover {
     --mud-drawer-width-left: max(12rem, 176px);
+}
+
+/* The phone menu: MudBlazor's width and the gap, and wider with large text, as long as some of the page shows beside it. */
+.fm-menu-drawer.mud-drawer-temporary,
+body:has(.fm-menu-drawer.mud-drawer-temporary) .fm-user-popover {
+    --mud-drawer-width-left: calc(8px + max(240px, min(15rem, 100vw - 56px)));
+}
+
+/* The menu floats: the drawer only places the panel inside it, 8px from the edges of the window. */
+.mud-drawer.fm-menu-drawer {
+    padding-block: calc(8px + var(--fm-safe-top)) max(8px, var(--fm-safe-bottom));
+    padding-left: calc(8px + env(safe-area-inset-left));
+    background: none;
+}
+
+.fm-menu-drawer > .mud-drawer-content {
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 16px;
+    background: var(--mud-palette-background);
 }
 
 /* The side menu only exists from 960px up. It renders before the width is known, so phones hide it until then. */
@@ -200,7 +227,6 @@ a:hover {
 
 #blazor-error-ui {
     background: lightyellow;
-    bottom: var(--fm-bottom-bar-space);
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     display: none;
     left: 0;
@@ -208,6 +234,11 @@ a:hover {
     position: fixed;
     width: 100%;
     z-index: 1000;
+}
+
+/* MudBlazor's own rule for it loads later and puts it at the edge of the screen, over the bottom bar. */
+:root #blazor-error-ui {
+    bottom: var(--fm-bottom-bar-height);
 }
 
     #blazor-error-ui .dismiss {
@@ -418,11 +449,11 @@ code {
     }
 }
 
-/* The account menu (UserMenu.razor) opens outside its component too. It floats 8px from the window edge and from the user's
-   row, and its texts start where the name in that row does. */
+/* The account menu (UserMenu.razor) opens outside its component too. It floats 8px above the user's row and is as
+   wide, and its texts start where the name in that row does. */
 .mud-popover.fm-user-popover {
-    width: calc(var(--mud-drawer-width-left) - 16px);
-    margin: -8px 0 0 8px;
+    width: calc(var(--mud-drawer-width-left) - 18px);
+    margin: -8px 0 0;
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 16px;
 }
@@ -696,7 +727,7 @@ code {
     #mud-snackbar-container.fm-snackbar-location {
         top: auto;
         right: 16px;
-        bottom: calc(16px + var(--fm-bottom-bar-space));
+        bottom: calc(16px + var(--fm-bottom-bar-height));
         left: 16px;
     }
 

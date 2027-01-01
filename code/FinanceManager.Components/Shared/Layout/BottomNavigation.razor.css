@@ -3,15 +3,33 @@
     inset: auto 0 0;
     /* Just below the app bar's level, which the entry dialogs' overlays share. */
     z-index: calc(var(--mud-zindex-appbar) - 1);
-    display: flex;
     box-sizing: border-box;
-    height: var(--fm-bottom-bar-space);
-    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    border-top: 1px solid var(--mud-palette-divider);
-    background: var(--mud-palette-appbar-background);
+    height: var(--fm-bottom-bar-height);
+    padding: 0 calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
+    background: var(--mud-palette-background);
 }
 
-.fm-bottom-nav > * {
+/* The bar has no shadow, so the page fades out above it instead of ending hard against its outline. */
+.fm-bottom-nav::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: var(--fm-bottom-bar-fade);
+    background: linear-gradient(transparent, var(--mud-palette-background));
+    pointer-events: none;
+}
+
+.fm-bottom-nav > nav {
+    display: flex;
+    box-sizing: border-box;
+    height: 56px;
+    padding: 0 2px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 16px;
+}
+
+.fm-bottom-nav > nav > * {
+    position: relative;
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
@@ -24,8 +42,8 @@
     background: none;
     color: var(--mud-palette-text-secondary);
     font-family: inherit;
-    /* "Subscriptions" fills a fifth of a 360px screen; narrower screens shrink it a little. */
-    font-size: min(.6875rem, 3.05vw);
+    /* "Subscriptions" fills a fifth of the bar on a 360px screen; narrower screens shrink it a little. */
+    font-size: min(.6875rem, 2.95vw);
     line-height: 1.3;
     letter-spacing: 0;
     text-decoration: none;
@@ -33,28 +51,60 @@
     cursor: pointer;
 }
 
-.fm-bottom-nav > .active {
+/* The rounded shape of the current page and of the keyboard focus, inset from the bar's outline and from the next item. */
+.fm-bottom-nav > nav > *::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 3px 1px;
+    border-radius: 12px;
+}
+
+.fm-bottom-nav > nav > .active {
     color: var(--fm-primary-text);
     font-weight: 500;
 }
 
+.fm-bottom-nav > nav > .active::before {
+    background: var(--fm-primary-tint);
+}
+
+/* Not every icon has a filled form, so this mark shows the current page without relying on colour. */
+.fm-bottom-nav > nav > .active::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    width: 20px;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: currentColor;
+}
+
+.fm-bottom-nav > nav > * > ::deep .mud-icon-root {
+    font-size: 20px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-    .fm-bottom-nav > * {
+    .fm-bottom-nav > nav > * {
         transition: color var(--fm-motion-glide) var(--fm-ease);
     }
 
     /* The icon gives way under the finger, so a tap shows before the page changes. */
-    .fm-bottom-nav > * > ::deep .mud-icon-root {
+    .fm-bottom-nav > nav > * > ::deep .mud-icon-root {
         transition: transform var(--fm-motion-close) var(--fm-ease);
     }
 
-    .fm-bottom-nav > :active > ::deep .mud-icon-root {
+    .fm-bottom-nav > nav > :active > ::deep .mud-icon-root {
         transform: scale(.86);
         transition-duration: 80ms;
     }
 }
 
-.fm-bottom-nav > :focus-visible {
-    outline: 2px solid var(--mud-palette-text-primary);
-    outline-offset: -3px;
+.fm-bottom-nav > nav > :focus-visible {
+    outline: none;
+}
+
+.fm-bottom-nav > nav > :focus-visible::before {
+    outline: 2px solid var(--fm-primary-text);
+    outline-offset: -2px;
 }

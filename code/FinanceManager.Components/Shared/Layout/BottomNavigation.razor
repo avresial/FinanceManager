@@ -1,19 +1,22 @@
 @* Phones and small tablets: the four most used pages one tap away; More opens the full menu. *@
-<nav class="fm-bottom-nav" aria-label="Main pages" inert="@MenuIsOpen">
-    @foreach (var item in Area.BottomBar)
-    {
-        var active = item.Matches(CurrentPath);
-        <a @key="item.TestId" href="@item.Href" class="@(item.IsPending ? "invisible" : active ? "active" : null)" aria-current="@(active ? "page" : null)" data-testid="@($"bottom-{item.TestId}")">
-            <MudIcon Icon="@item.Icon" />
-            <span>@item.Title</span>
-        </a>
-    }
-    <button type="button" @ref="_more" class="@(IsMoreActive ? "active" : null)" aria-current="@(IsMoreActive ? "true" : null)"
-            aria-haspopup="dialog" aria-expanded="@(MenuIsOpen ? "true" : "false")" @onclick="OnMore" data-testid="nav-more">
-        <MudIcon Icon="@Icons.Material.Filled.Menu" />
-        <span>More</span>
-    </button>
-</nav>
+@* The outer element hides the page beside and below the floating bar. *@
+<div class="fm-bottom-nav" inert="@MenuIsOpen">
+    <nav aria-label="Main pages">
+        @foreach (var item in Area.BottomBar)
+        {
+            var active = item.Matches(CurrentPath);
+            <a @key="item.TestId" href="@item.Href" class="@(item.IsPending ? "invisible" : active ? "active" : null)" aria-current="@(active ? "page" : null)" data-testid="@($"bottom-{item.TestId}")">
+                <MudIcon Icon="@(active ? item.CurrentIcon : item.Icon)" />
+                <span>@item.Title</span>
+            </a>
+        }
+        <button type="button" @ref="_more" class="@(IsMoreActive ? "active" : null)" aria-current="@(IsMoreActive ? "true" : null)"
+                aria-haspopup="dialog" aria-expanded="@(MenuIsOpen ? "true" : "false")" @onclick="OnMore" data-testid="nav-more">
+            <MudIcon Icon="@Icons.Material.Filled.Menu" />
+            <span>More</span>
+        </button>
+    </nav>
+</div>
 
 @code {
     private ElementReference _more;
