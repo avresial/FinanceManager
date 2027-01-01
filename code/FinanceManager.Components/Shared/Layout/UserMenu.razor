@@ -1,6 +1,6 @@
 @* The user's name and plan at the foot of the menu; opens Admin (or the way back to the app), Settings and Log out. *@
 @* While this menu is open, Escape closes it and not the phone overlay around it. *@
-<div class="fm-user" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_isOpen">
+<div class="@(DrawerIsOpen ? "fm-user" : "fm-user fm-user--collapsed")" @onkeydown="OnKeyDownAsync" @onkeydown:stopPropagation="_isOpen">
     <MudTooltip Text="@Description" Disabled="@(DrawerIsOpen || _isOpen)" Placement="Placement.Right" Inline="false" Style="pointer-events: none;">
         @* MudMenu's own button is the only control. A button in ActivatorContent would sit inside a second focusable one, and a
            button outside the menu would lose its arrow keys. What it looks like is drawn over it below. *@

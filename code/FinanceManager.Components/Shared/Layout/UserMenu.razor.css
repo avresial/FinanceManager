@@ -11,6 +11,8 @@
 /* An empty surface: its label is the accessible name, and the face lies over it. */
 .fm-user ::deep .mud-menu-button-activator {
     width: 100%;
+    /* MudBlazor's 64px would stick out of the collapsed menu and let it scroll sideways. */
+    min-width: 0;
     /* Room for the name and plan at large text sizes. */
     height: max(48px, 2.12rem + 8px);
     border-radius: 10px;
@@ -84,4 +86,15 @@
     min-height: 1.3em;
     color: var(--mud-palette-text-secondary);
     font-size: .75rem;
+}
+
+/* A finger-sized width, like the links above; the initial stays in place. */
+@media (pointer: coarse) {
+    .fm-user--collapsed {
+        margin-inline: 1px;
+    }
+
+    .fm-user--collapsed .fm-user-face {
+        padding-left: 6px;
+    }
 }
