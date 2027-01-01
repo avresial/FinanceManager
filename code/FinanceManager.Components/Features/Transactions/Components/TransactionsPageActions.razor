@@ -1,8 +1,7 @@
 <div class="fm-tx-actions">
     @if (IsMobile)
     {
-        <MudIconButton Icon="@Icons.Material.Filled.Add" Color="Color.Primary" Variant="Variant.Text" OnClick="OnAdd"
-                       title="Add transaction" aria-label="Add transaction" data-testid="transactions-add" />
+        @AddButton
         <MudMenu @ref="_menu" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
                  data-testid="transactions-import-export">
             <ActivatorContent>
@@ -34,12 +33,15 @@
         </MudMenu>
         <MudIconButton Icon="@Icons.Material.Filled.Download" Variant="Variant.Text"
                        OnClick="OnExport" title="Export" aria-label="Export transactions" data-testid="transactions-export" />
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OnAdd"
-                   data-testid="transactions-add">Add</MudButton>
+        @AddButton
     }
 </div>
 
 @code {
+    private RenderFragment AddButton => @<MudIconButton Icon="@Icons.Material.Filled.Add" Color="Color.Primary" Variant="Variant.Text"
+                                                       OnClick="OnAdd" title="Add transaction" aria-label="Add transaction"
+                                                       data-testid="transactions-add" />;
+
     private RenderFragment ImportItems => @<text>
         <MudMenuItem Href="/Transactions/Import/cash" Icon="@Icons.Material.Filled.Upload">Import cash CSV…</MudMenuItem>
         <MudMenuItem Href="/Transactions/Import/bond" Icon="@Icons.Material.Filled.Upload">Import bond CSV…</MudMenuItem>
