@@ -561,6 +561,26 @@ public sealed class TransactionsPageTests
     }
 
     [Fact]
+    public async Task MonthRange_IsShownAsTheNameOfTheMonthItStartsIn()
+    {
+        using var handler = new PageHandler((_, _) => Respond(Page([Entry(1, DateTime.UtcNow)], null)));
+        await using var context = CreateContext(handler);
+        context.Services.GetRequiredService<NavigationManager>().NavigateTo("/Transactions?range=Month");
+
+        var cut = context.Render<TransactionsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
+        var month = ParseDate(QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query)["start"]!)
+            .ToString("MMMM", CultureInfo.InvariantCulture);
+        var button = cut.Find(".fm-balance-range[aria-pressed='true']");
+        Assert.Equal(month, button.TextContent.Trim());
+        Assert.Equal($"{month}, this calendar month", button.GetAttribute("aria-label"));
+        Assert.Equal($"{month}, this calendar month", button.GetAttribute("title"));
+        Assert.Equal("Month", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal(month, cut.FindComponent<FinanceManager.Components.Features.Transactions.Insights.Components.TransactionsInsights>().Instance.RangeLabel);
+    }
+
+    [Fact]
     public async Task ChangingRange_ResetsPagingAndRequestsFromTheStart()
     {
         var cursor = new TransactionLogCursor(_oct14, TransactionKind.Cash, 3);
