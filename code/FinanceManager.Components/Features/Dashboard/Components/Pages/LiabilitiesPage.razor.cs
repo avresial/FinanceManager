@@ -6,6 +6,8 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Pages;
 
 public partial class LiabilitiesPage : ComponentBase
 {
+    private static readonly string[] _ranges = ["1M", "3M", "6M", "YTD", "1Y"];
+
     private static readonly DashboardGridCard[] _cards =
     [
         new("liabilities-history", "Liabilities over time", new(12, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),

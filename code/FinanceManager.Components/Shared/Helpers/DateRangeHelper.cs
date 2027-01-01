@@ -41,6 +41,7 @@ public static class DateRangeHelper
             "3M" => now.AddMonths(-3),
             "6M" => now.AddMonths(-6),
             "YTD" => new DateTime(now.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            "1Y" => now.AddYears(-1),
             _ => defaultStart,
         };
         return (start, now);
@@ -57,16 +58,10 @@ public static class DateRangeHelper
         return (localStart.ToUniversalTime(), localEnd.ToUniversalTime());
     }
 
-    public static (DateTime Start, DateTime End) GetCurrentMonthRange()
-    {
-        var month = CalendarMonth.Of(DateTime.UtcNow);
-        return (month.Start(), month.EndInclusive());
-    }
-
     /// <summary>
     /// A rolling window ending at <paramref name="now"/> that covers the last 31 calendar days,
     /// counting today — opened on 10 Aug this yields 11 Jul 00:00 (UTC) → now. Start is anchored to
-    /// midnight so the first day buckets whole. Unlike <see cref="GetCurrentMonthRange"/> this always
+    /// midnight so the first day buckets whole. Unlike the current calendar month this always
     /// carries about a month of history regardless of the day of the month, so charts are not nearly
     /// empty at month boundaries.
     /// </summary>
@@ -96,21 +91,22 @@ public static class DateRangeHelper
         return (start, UtcDay.EndOf(now));
     }
 
-    public static (DateTime Start, DateTime End) GetCurrentQuarterRange()
+    /// <summary>
+    /// The range of a choice on the overview pages, in whole days from midnight on the first. "1M" is the range they open
+    /// with, so choosing it again does not change the figures. A choice nobody knows gives that range too.
+    /// </summary>
+    public static (DateTime Start, DateTime End) GetOverviewRange(string selection, DateTime now)
     {
-        var now = DateTime.UtcNow;
-        int currentQuarter = (now.Month - 1) / 3 + 1;
-        int startMonth = (currentQuarter - 1) * 3 + 1;
-
-        DateTime start = new(now.Year, startMonth, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = start.AddMonths(3).AddTicks(-1);
-        return (start, end);
+        var opening = GetDefaultOverviewRange(now);
+        if (selection == "1M") return opening;
+        var (start, end) = GetRange(selection, null, null, opening.Start, opening.Start, now);
+        return (start.Date, end);
     }
 
-    public static (DateTime Start, DateTime End) GetCurrentYearRange()
+    /// <summary>As <see cref="GetOverviewRange"/>, with "1M" ending where <see cref="GetDefaultDashboardRange"/> does.</summary>
+    public static (DateTime Start, DateTime End) GetDashboardRange(string selection, DateTime now)
     {
-        DateTime start = new(DateTime.UtcNow.Year, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var end = start.AddYears(1).AddTicks(-1);
-        return (start, end);
+        var range = GetOverviewRange(selection, now);
+        return range == GetDefaultOverviewRange(now) ? GetDefaultDashboardRange(now) : range;
     }
 }

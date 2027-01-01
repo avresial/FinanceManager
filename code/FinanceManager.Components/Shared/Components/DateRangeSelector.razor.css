@@ -1,4 +1,4 @@
-.fm-balance-header {
+.fm-range-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -8,22 +8,22 @@
     font-size: .8125rem;
 }
 
-.fm-balance-header h2 {
+.fm-range-header h2 {
     margin: 0;
     font-size: inherit;
     font-weight: 600;
 }
 
-.fm-balance-header p {
+.fm-range-header p {
     margin: 0;
 }
 
-.fm-balance-ranges {
+.fm-range-buttons {
     display: flex;
     align-items: center;
 }
 
-.fm-balance-ranges ::deep .fm-balance-range {
+.fm-range-buttons ::deep .fm-range-button {
     min-width: 44px;
     min-height: 44px;
     padding: 0 6px;
@@ -33,7 +33,7 @@
     font-weight: 600;
 }
 
-.fm-balance-ranges ::deep [aria-pressed="true"] {
+.fm-range-buttons ::deep [aria-pressed="true"] {
     color: var(--fm-primary-text);
 }
 
@@ -79,21 +79,21 @@
 
 @media (max-width: 599px) {
     /* No room beside the dates. A line of its own still fits the height the buttons give the header. */
-    .fm-balance-note {
+    .fm-range-note {
         display: block;
         font-size: .6875rem;
         line-height: 9px;
     }
 
-    .fm-balance-note > span {
+    .fm-range-note > span {
         display: none;
     }
 
-    .fm-balance-ranges {
+    .fm-range-buttons {
         margin-left: auto;
     }
 
-    .fm-balance-ranges ::deep .fm-balance-range {
+    .fm-range-buttons ::deep .fm-range-button {
         min-width: 0;
         padding-inline: 5px;
         font-size: .75rem;

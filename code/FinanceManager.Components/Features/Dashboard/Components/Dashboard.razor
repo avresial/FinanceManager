@@ -23,8 +23,8 @@
     <DashboardCardGrid Page="dashboard" Cards="_cards"
                        AutoHidden="IsAutoHiddenWhenEmpty" IsLoading="@(_overview is null && _isLoading)">
         <Actions>
-            <DashboardDatePicker DateChanged=DateChanged StartingOption="@DateRangeHelper.CustomRangeKey"
-                                 InitialCustomStart="@StartDate" InitialCustomEnd="@EndDate" />
+            <OverviewRangeSelector Ranges="_ranges" GetRange="DateRangeHelper.GetDashboardRange" Start="StartDate" End="EndDate"
+                                   DateChanged="DateChanged" />
         </Actions>
         <LoadingContent>
             <MudGrid Spacing="2">
