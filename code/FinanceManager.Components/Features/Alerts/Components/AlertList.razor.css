@@ -129,7 +129,7 @@
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: var(--raised);
+    background: var(--fm-raised);
     box-shadow: 0 0 0 1px var(--field-line), 0 1px 3px rgba(0, 0, 0, .3);
 }
 

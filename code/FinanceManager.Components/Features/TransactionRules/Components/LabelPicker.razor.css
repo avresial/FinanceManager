@@ -12,6 +12,7 @@
     padding: 5px 8px;
     border: 1px solid var(--field-line);
     border-radius: 9px;
+    background: var(--fm-nested);
 }
 
 .label-box:hover {
@@ -72,7 +73,7 @@
     overscroll-behavior: contain;
     scrollbar-width: thin;
     border-radius: 9px;
-    background: var(--raised);
+    background: var(--fm-raised);
     box-shadow: 0 0 0 1px var(--line), 0 6px 22px rgba(0, 0, 0, .3);
 }
 

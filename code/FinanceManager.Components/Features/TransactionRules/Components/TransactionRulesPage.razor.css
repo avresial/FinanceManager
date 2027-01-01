@@ -7,12 +7,11 @@
     --dim: #5f5f5f;
     --accent: #7a4d00;
     --bad: #ac2922;
-    --line: rgba(0, 0, 0, .13);
+    --line: var(--mud-palette-lines-default);
     --fill: rgba(0, 0, 0, .05);
     --fill-strong: rgba(0, 0, 0, .09);
     --field-line: #888;
     --tint: color-mix(in srgb, var(--mud-palette-primary) 20%, transparent);
-    --raised: var(--mud-palette-background);
     align-items: start;
     width: calc(100% - 32px);
     padding-block: 24px;
@@ -30,12 +29,10 @@
         --dim: #b0b0b0;
         --accent: #ffc55c;
         --bad: #ffa39b;
-        --line: rgba(255, 255, 255, .13);
         --fill: rgba(255, 255, 255, .06);
         --fill-strong: rgba(255, 255, 255, .11);
         --field-line: #868686;
         --tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-        --raised: #2e2e2e;
     }
 }
 
@@ -88,7 +85,7 @@
     flex-direction: column;
     max-height: calc(100dvh - var(--fm-appbar-space) - 48px);
     border-radius: 16px;
-    background: var(--raised);
+    background: var(--fm-raised);
     box-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .25);
     opacity: 0;
     transform: translateX(16px);
@@ -191,7 +188,7 @@
     padding: 0 12px;
     border: 1px solid var(--field-line);
     border-radius: 9px;
-    background-color: transparent;
+    background-color: var(--fm-nested);
 }
 
 .fm-rules ::deep .rules-card-body select {
@@ -205,7 +202,7 @@
 }
 
 .fm-rules ::deep option {
-    background: var(--raised);
+    background: var(--fm-raised);
     color: var(--strong);
 }
 
@@ -316,7 +313,6 @@
 /* Under 1280 px there is no room for both: the card covers the whole page. */
 @media (max-width: 1279.98px) {
     .fm-rules-card {
-        --raised: var(--mud-palette-background);
         --side: max(20px, 50% - 280px);
         position: fixed;
         z-index: calc(var(--mud-zindex-appbar) + 1);
@@ -324,6 +320,7 @@
         max-height: none;
         padding: var(--fm-safe-top) env(safe-area-inset-right) var(--fm-safe-bottom) env(safe-area-inset-left);
         border-radius: 0;
+        background: var(--mud-palette-background);
         box-shadow: none;
         opacity: 1;
         transform: translateY(100%);

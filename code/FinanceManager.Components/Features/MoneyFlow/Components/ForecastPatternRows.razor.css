@@ -143,8 +143,9 @@
     z-index: 1;
     padding: 4px 8px;
     border-radius: 4px;
-    background: var(--tip);
-    color: #fff;
+    background: var(--fm-raised);
+    box-shadow: var(--mud-elevation-4);
+    color: var(--strong);
     font-size: .75rem;
     line-height: 1.125rem;
     white-space: nowrap;
