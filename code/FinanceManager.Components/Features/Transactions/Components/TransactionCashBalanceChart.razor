@@ -63,7 +63,6 @@
         axis.TickAmount = scale.TickAmount;
         axis.Labels!.Formatter = ChartHelper.GetYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount);
         _options.Tooltip!.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(Currency) };
-        _options.Tooltip.Theme = IsDarkMode ? Mode.Dark : Mode.Light;
         _options.Chart.ForeColor = IsDarkMode ? "#bdbdbd" : "#616161";
         _options.Colors = [BalanceChartColors.Accent(IsDarkMode)];
         // A single point has no line to draw, so it needs a marker to show at all.

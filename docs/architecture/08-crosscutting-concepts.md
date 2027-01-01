@@ -332,7 +332,7 @@ Each surface has one background colour. Use these values instead of writing new 
 | Dialog, menu, side panel, tooltip | `--fm-raised` | `#2a2a2a` | `#ffffff` and a shadow |
 | Panel or input inside another surface | `--fm-nested` | 6% white | 4% black |
 
-`App.razor` holds the first two and [`app.css`](../../code/FinanceManager/wwwroot/css/app.css) the other two. Inside MudBlazor dialogs and popovers `--mud-palette-surface` already equals `--fm-raised`. [`index.html`](../../code/FinanceManager/wwwroot/index.html) repeats the page colour for the boot screen. The [consent page](../../code/FinanceManager.Api/wwwroot/css/mcp-consent.css) loads neither file, so it repeats the page colour and the nested fill too.
+`App.razor` holds the first two and [`app.css`](../../code/FinanceManager/wwwroot/css/app.css) the other two. Inside MudBlazor dialogs and popovers `--mud-palette-surface` already equals `--fm-raised`. `app.css` gives MudBlazor and ApexCharts tooltips these colours, so charts set no tooltip theme. [`index.html`](../../code/FinanceManager/wwwroot/index.html) repeats the page colour for the boot screen. The [consent page](../../code/FinanceManager.Api/wwwroot/css/mcp-consent.css) loads neither file, so it repeats the page colour and the nested fill too.
 
 ### Motion
 
