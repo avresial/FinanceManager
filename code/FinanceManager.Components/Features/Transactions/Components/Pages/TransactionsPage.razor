@@ -21,7 +21,7 @@
     @if (_userId is int userId)
     {
         <section class="fm-tx-balance @(!ShowsCashBalance && HoldingsKinds.Count > 1 ? "fm-tx-balance--with-kinds" : null)" aria-label="Balance and date range">
-            <TransactionBalanceRange Caption="@BalanceCaption" Start="_rangeStart" End="_rangeEnd" IsMobile="_isMobile"
+            <TransactionBalanceRange Caption="@BalanceCaption" Start="_rangeStart" End="_rangeEnd" MonthStart="_monthStart" IsMobile="_isMobile"
                                      ShowsAllTransactions="ChartIgnoresFilters" SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
                                      CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
                                      TransactionDays="_transactionDays" IsFiltered="HasActiveFilters" PickerOpened="LoadTransactionDaysAsync" />
@@ -156,7 +156,7 @@
             }
         </div>
         <TransactionsInsights IsMobile="@_isMobile" @bind-Open="_insightsOpen" UserId="_userId"
-                              Query="BuildQuery()" RangeLabel="@_selectedRange" MatchCountChanged="@(count => _matchCount = count)" />
+                              Query="BuildQuery()" RangeLabel="@DateRangeHelper.GetDisplayName(_selectedRange, _rangeStart)" MatchCountChanged="@(count => _matchCount = count)" />
     </div>
 </div>
 

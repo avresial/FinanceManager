@@ -104,4 +104,13 @@ public class DateRangeHelperTests
         Assert.Equal(_now.AddDays(-1), DateRangeHelper.GetExpandedStart(_now, _now.AddDays(-1)));
         Assert.Null(DateRangeHelper.GetExpandedStart(_now, _now));
     }
+
+    [Theory]
+    [InlineData("Month", false, "September")]
+    [InlineData("Month", true, "Sep")]
+    [InlineData("3M", false, "3M")]
+    [InlineData("3M", true, "3M")]
+    [InlineData("Custom", false, "Custom")]
+    public void GetDisplayName_NamesOnlyTheMonthRangeAfterItsMonth(string selection, bool compact, string expected) =>
+        Assert.Equal(expected, DateRangeHelper.GetDisplayName(selection, new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc), compact));
 }
