@@ -121,6 +121,8 @@ public partial class DistributionCardView
             },
             Tooltip = new Tooltip
             {
+                // By default a donut tooltip is painted with the slice color, under white text.
+                FillSeriesColor = false,
                 Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(TotalCurrency) },
             },
         };

@@ -463,6 +463,24 @@ code {
     border-top-color: var(--fm-raised);
 }
 
+/* ApexCharts picks tooltip colors from a fixed light or dark set; give it the app's, so they follow the device theme.
+   The three classes beat its own theme rules. */
+:root .apexcharts-canvas .apexcharts-tooltip {
+    --apx-tt-bg: var(--fm-raised);
+    --apx-tt-border: var(--mud-palette-lines-default);
+    --apx-tt-shadow: var(--mud-elevation-4);
+    --apx-tt-color: var(--mud-palette-text-primary);
+    --apx-tt-color-muted: var(--mud-palette-text-secondary);
+}
+
+:root .apexcharts-canvas .apexcharts-xaxistooltip,
+:root .apexcharts-canvas .apexcharts-yaxistooltip {
+    --apx-axt-bg: var(--fm-raised);
+    --apx-axt-border: var(--mud-palette-lines-default);
+    --apx-axt-shadow: var(--mud-elevation-4);
+    --apx-axt-color: var(--mud-palette-text-primary);
+}
+
 :root .mud-primary-text,
 .mud-button-text-primary,
 .mud-button-outlined-primary,

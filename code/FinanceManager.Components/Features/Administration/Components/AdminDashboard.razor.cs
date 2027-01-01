@@ -124,7 +124,6 @@ public partial class AdminDashboard : ComponentBase
                 },
             },
         ],
-        Tooltip = new Tooltip { Theme = Mode.Dark },
     };
 
     private List<ChartEntryModel>? _dailyActiveUsers;

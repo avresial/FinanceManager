@@ -54,6 +54,17 @@ public class DistributionOverviewCardViewTests
     }
 
     [Fact]
+    public async Task Chart_Tooltip_IsNotPaintedWithTheSliceColor()
+    {
+        await using var context = CreateContext();
+        var cut = context.Render<LiabilitiesDistributionOverviewCardView>(p => p.Add(x => x.TypeData, _two));
+
+        // A slice-colored tooltip ignores the shared tooltip colors and puts white text on light slices.
+        var options = cut.FindComponent<ApexChart<DistributionSlice>>().Instance.Options;
+        Assert.False(options.Tooltip.FillSeriesColor);
+    }
+
+    [Fact]
     public async Task Assets_SingleCategory_ShowsFigureWithoutChart()
     {
         await using var context = CreateContext();
