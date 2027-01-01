@@ -1,0 +1,57 @@
+# Opens an issue when the self-hosted runner behind "Issue triage" looks stopped. GITHUB_TOKEN
+# cannot read runner status, so this looks at triage runs that waited too long instead.
+name: Issue triage health
+
+on:
+  schedule:
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check-waiting-runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Issue triage runner looks stopped
+    steps:
+      - name: Report triage runs that no runner picked up
+        shell: bash
+        run: |
+          set -euo pipefail
+          # GitHub cancels a run that waits 24 hours, so two days of runs cover the time between
+          # daily checks. Six hours leaves room for a sleeping Mac.
+          stuck=$(gh api --method GET "repos/$GH_REPO/actions/workflows/issue-triage.yml/runs" \
+            -f created=">=$(date -u -d '2 days ago' +%Y-%m-%dT%H:%M:%SZ)" -F per_page=100 \
+            --jq '.workflow_runs[]
+              | select(
+                  ((.status == "queued" or .status == "pending")
+                    and now - (.created_at | fromdate) > 21600)
+                  or (.conclusion == "cancelled"
+                    and (.updated_at | fromdate) - (.created_at | fromdate) > 21600))
+              | "- \(.html_url) (\(.conclusion // .status), created \(.created_at))"')
+
+          if [ -z "$stuck" ]; then
+            echo "No triage run waited over 6 hours."
+            exit 0
+          fi
+          echo "$stuck"
+
+          open=$(gh issue list --state open --limit 1000 --json title \
+            --jq 'map(select(.title == env.TITLE)) | length')
+          if [ "$open" -gt 0 ]; then
+            echo "An open issue already reports this."
+            exit 0
+          fi
+
+          gh issue create --title "$TITLE" --label bug --body "These triage runs waited over 6 hours without finishing:
+
+          $stuck
+
+          Check that the self-hosted runner is online in the repository's Actions settings, and restart its service on the Mac if it is not. Issues from cancelled runs need a manual \"Issue triage\" run."

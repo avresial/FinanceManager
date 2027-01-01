@@ -16,11 +16,11 @@ jobs:
   local-opencode:
     name: Triage issue with local Qwen OpenCode
     if: github.actor == github.repository_owner
+    # No concurrency group: the only runner with these labels already takes one job at a time.
+    # In a group, only the first waiting run reaches GitHub's 24-hour queue limit, so a stopped
+    # runner leaves up to 100 old runs behind. Without one, every waiting run expires by itself.
     runs-on: [self-hosted, macOS, ARM64, codex-lmstudio]
     timeout-minutes: 45
-    concurrency:
-      group: codex-qwen-financemanager
-      queue: max
     permissions:
       contents: read
       issues: write
