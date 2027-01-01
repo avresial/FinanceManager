@@ -3,7 +3,8 @@ using System.Text.RegularExpressions;
 namespace FinanceManager.Tests.Unit.Pwa;
 
 /// <summary>
-/// The page colour is written in the palette and again in index.html, which paints before the app starts.
+/// The page colour is written in the palette and again in index.html, which paints before the app starts
+/// and tints the browser bar.
 /// </summary>
 [Trait("Category", "Unit")]
 public class BackgroundColorSourceTests
@@ -13,14 +14,18 @@ public class BackgroundColorSourceTests
     [Theory]
     [InlineData("PaletteLight", 0)]
     [InlineData("PaletteDark", 1)]
-    public void PageBarsMenuAndBootScreen_ShareOneColour(string palette, int bootScreenTheme)
+    public void PageBarsMenuBootScreenAndBrowserBar_ShareOneColour(string palette, int bootScreenTheme)
     {
         var page = PaletteValue(palette, "Background");
 
         Assert.Equal(page, PaletteValue(palette, "AppbarBackground"));
         Assert.Equal(page, PaletteValue(palette, "DrawerBackground"));
 
-        var bootScreen = Regex.Matches(File.ReadAllText(Path.Combine(_webUi, "wwwroot", "index.html")), @"--app-bg:\s*([^;]+);");
+        var index = File.ReadAllText(Path.Combine(_webUi, "wwwroot", "index.html"));
+        var scheme = bootScreenTheme == 0 ? "light" : "dark";
+        Assert.Contains($@"<meta name=""theme-color"" media=""(prefers-color-scheme: {scheme})"" content=""{page}"" />", index);
+
+        var bootScreen = Regex.Matches(index, @"--app-bg:\s*([^;]+);");
         Assert.Equal(2, bootScreen.Count);
         Assert.Equal(page, bootScreen[bootScreenTheme].Groups[1].Value);
     }
