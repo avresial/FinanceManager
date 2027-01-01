@@ -1,0 +1,22 @@
+@using System.Globalization
+
+<div class="chart" style="@FormattableString.Invariant($"--zero:{Offset(0):0.####}%")">
+    @if (Average is decimal average)
+    {
+        <div class="average" style="@FormattableString.Invariant($"top:{Offset(average):0.####}%")"></div>
+    }
+    @for (int i = 0; i < Values.Count; i++)
+    {
+        var index = i;
+        var month = FirstMonth.AddMonths(i).ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+        var value = Values[i];
+        var label = $"{month}{(i == Values.Count - 1 ? " so far" : "")}: {Describe(i)}";
+        <button type="button" class="month" aria-label="@label" title="@label"
+                aria-pressed="@(Selected == i ? "true" : "false")" @onclick="() => SelectedChanged.InvokeAsync(index)">
+            <span class="bar @(value < 0 ? "sale" : "")" style="@FormattableString.Invariant($"height:{Math.Abs(Limit(value ?? 0)) * 100 / _span:0.####}%")">
+                <span>@(value is decimal amount ? Caption(amount) : "–")</span>
+            </span>
+            <span class="tick">@month[0]</span>
+        </button>
+    }
+</div>

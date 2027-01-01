@@ -193,7 +193,7 @@ public class FinancialLabelControllerTests(OptionsProvider optionsProvider) : Co
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new FinancialLabelHttpClient(Client).Delete(id, TestContext.Current.CancellationToken));
 
-        Assert.Equal("The \"Salary\" label cannot be deleted. It is used to find salary payments for the What you keep and Investment paycheck cards.", error.Message);
+        Assert.Equal("The \"Salary\" label cannot be deleted. It is used to find salary payments for the What you keep, Investment rate and Investment paycheck cards.", error.Message);
         Assert.Equal([storedName], await LabelNames());
     }
 

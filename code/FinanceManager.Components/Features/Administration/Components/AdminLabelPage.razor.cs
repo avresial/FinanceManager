@@ -169,7 +169,7 @@ public partial class AdminLabelPage : ComponentBase, IDisposable
         WellKnownFinancialLabels.IsSalary(label.Name) && _labels.Count(other => WellKnownFinancialLabels.IsSalary(other.Name)) == 1;
 
     private static string ProtectedReason(LabelEntry label) =>
-        $"{label.Name} must stay: What you keep and Investment paycheck look for this name.";
+        $"{label.Name} must stay: What you keep, Investment rate and Investment paycheck look for this name.";
 
     private void Edit(LabelEntry label)
     {

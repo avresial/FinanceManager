@@ -1,0 +1,65 @@
+@using FinanceManager.Components.Shared.Helpers
+@using System.Globalization
+
+<MudCard Outlined Class="rounded-lg d-flex flex-column" Style="@($"height:{Height};overflow:hidden;")" data-testid="investment-rate">
+    <CardHeader Title="Investment rate" Subtitle="Share of your salary you invest"
+                InfoText="Invested is the same amount as in How much you invest: purchases of shares, funds and bonds minus sales and redemptions. Salary is money with the label Salary. Months without a salary have no rate and are left out of the average, which includes this month so far. The year-end amount assumes you keep this year's pace." />
+    <div class="rate">
+        @if (_loading)
+        {
+            <div role="status" aria-label="Loading investment rate"><MudSkeleton Height="48px" Width="65%" /></div>
+        }
+        else if (_model is null)
+        {
+            <div class="message" role="alert">
+                Investment rate unavailable.
+                <MudButton OnClick="LoadAsync" Color="Color.Primary">Try again</MudButton>
+            </div>
+        }
+        else if (!_model.HasSalary)
+        {
+            <div class="message">
+                <MudText Typo="Typo.subtitle1" HtmlTag="h3">No salary in the last 12 months</MudText>
+                <MudText Typo="Typo.body2">The rate compares what you invest with your salary. Give your pay the label Salary to see it.</MudText>
+                <MudButton Class="mt-2" Href="Transactions">Open transactions</MudButton>
+            </div>
+        }
+        else if (_model.Invested.All(amount => amount == 0) && _model.SkippedCurrencies.Length == 0)
+        {
+            <div class="message">No investments to show in the last 12 months.</div>
+        }
+        else
+        {
+            var currentName = _model.CurrentMonth.ToString("MMMM", CultureInfo.InvariantCulture);
+            var selectedName = _model.FirstMonth.AddMonths(_selected).ToString("MMMM", CultureInfo.InvariantCulture);
+            <div class="line summary">
+                @if (_model.Rate(_model.Salaries.Length - 1) is decimal rate)
+                {
+                    <span><b>@Percent(rate)</b> in @currentName so far</span>
+                }
+                else
+                {
+                    <span><b>No rate yet</b> no salary in @currentName</span>
+                }
+                @if (_model.YearEndProjection != 0)
+                {
+                    <span>On track for <strong>@MoneyFormatter.Format(_model.YearEndProjection, _currency)</strong> by year end</span>
+                }
+            </div>
+            <div class="line">
+                <span>Monthly rate · last 12 months</span>
+                <span>avg @Percent(_model.Average ?? 0)</span>
+            </div>
+            <MonthBars FirstMonth="_model.FirstMonth" Values="[.. Enumerable.Range(0, _model.Salaries.Length).Select(_model.Rate)]"
+                       @bind-Selected="_selected" Average="_model.Average" Maximum="_maximumRate" Caption="Compact" Describe="Describe" />
+            <div class="line amounts" aria-live="polite">
+                <span>@selectedName salary <strong>@MoneyFormatter.Format(_model.Salaries[_selected], _currency)</strong></span>
+                <span>@selectedName invested <strong>@MoneyFormatter.FormatSigned(_model.Invested[_selected], _currency)</strong></span>
+            </div>
+            @if (_model.SkippedCurrencies.Length > 0)
+            {
+                <div class="note">Skipped @string.Join(", ", _model.SkippedCurrencies) · No exchange rate</div>
+            }
+        }
+    </div>
+</MudCard>
