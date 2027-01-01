@@ -61,6 +61,16 @@ public class TransactionLogHttpClient(HttpClient httpClient)
         ?? throw new System.Text.Json.JsonException("The holdings value response body was null.");
 
     /// <summary>
+    /// Daily values of the selected kinds (all when empty) together, in one currency. Throws on a failed request.
+    /// </summary>
+    public async Task<TransactionDailyValuesDto> GetDailyValues(int userId, IReadOnlyList<TransactionKind> kinds, DateTime start, DateTime end,
+        IReadOnlyList<string> currencies, CancellationToken cancellationToken = default) =>
+        await httpClient.GetFromJsonAsync<TransactionDailyValuesDto>(
+            AppendFilters($"api/TransactionLog/DailyValues/{userId}?start={FormatDate(start)}&end={FormatDate(end)}",
+                new(start, end, Kinds: kinds, Currencies: currencies)), cancellationToken)
+        ?? throw new System.Text.Json.JsonException("The daily values response body was null.");
+
+    /// <summary>
     /// The five largest inflows and outflows of the whole range for the query's filters (its page size and cursor are ignored), ranked in
     /// the owner's settings currency. Throws on a failed request; null only when the response had no body.
     /// </summary>

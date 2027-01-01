@@ -14,7 +14,8 @@ internal static class MoneyFlowConversion
     /// Sums the converted amounts per calendar day. Rates come from <see cref="CurrencyRateSeries"/> through the request's
     /// <see cref="MoneyFlowRateCache"/>, so every leg uses the same series; it carries the last known rate across non-publishing days. A minor quote unit (GBX) converts through its major currency, as source or target.
     /// A flow with no rate for its day is left out and logged. When <paramref name="skippedCurrencies"/> is supplied, the
-    /// currency of every skipped flow is added to it, so callers can flag currencies whose rates are missing.
+    /// currency of every skipped flow is added to it, so callers can flag currencies whose rates are missing. <paramref name="skippedFlows"/>
+    /// receives the flows themselves, for callers that need to know the day too.
     /// </summary>
     public static async Task<Dictionary<DateTime, decimal>> SumByDayAsync(
         IReadOnlyCollection<MoneyFlowAmount> flows,
@@ -24,7 +25,7 @@ internal static class MoneyFlowConversion
         MoneyFlowRateCache rateCache,
         ILogger logger,
         ISet<string>? skippedCurrencies = null,
-        CancellationToken cancellationToken = default, bool fillBeforeFirstRate = true)
+        CancellationToken cancellationToken = default, bool fillBeforeFirstRate = true, ICollection<MoneyFlowAmount>? skippedFlows = null)
     {
         Dictionary<DateTime, decimal> result = [];
         if (flows.Count == 0) return result;
@@ -45,6 +46,7 @@ internal static class MoneyFlowConversion
                 {
                     skipped++;
                     skippedCurrencies?.Add(flow.Currency.ShortName.Trim().ToUpperInvariant());
+                    skippedFlows?.Add(flow);
                     continue;
                 }
 

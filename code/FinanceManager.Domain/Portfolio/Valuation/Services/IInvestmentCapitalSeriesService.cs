@@ -12,10 +12,12 @@ public interface IInvestmentCapitalSeriesService
     /// <summary>
     /// Same as the overload above, from capital-flow inputs the caller already read up to <paramref name="end"/>, so one read can
     /// serve several target currencies. Inputs traded after <paramref name="end"/> are ignored.
+    /// With <paramref name="strict"/>, a listing has no cost while it holds units bought without a recorded price, and a purchase is never
+    /// converted at a rate published after it: the last rate of the week before stands in, or else the rate of the day shown.
     /// </summary>
     Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
         IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime start,
-        DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct);
+        DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct, bool strict = false);
 
     /// <summary>
     /// Remaining weighted-average cost basis of the owner's pooled holdings (one cost pool per listing across every trade of
