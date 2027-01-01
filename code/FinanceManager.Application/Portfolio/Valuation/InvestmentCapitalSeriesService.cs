@@ -1,4 +1,5 @@
 using FinanceManager.Application.Currencies.ExchangeRates;
+using FinanceManager.Application.MoneyFlow;
 using FinanceManager.Domain.Currencies.Entities;
 using FinanceManager.Domain.Currencies.Services;
 using FinanceManager.Domain.Portfolio.Valuation.Services;
@@ -70,22 +71,23 @@ internal class InvestmentCapitalSeriesService(
 
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<DateTime, decimal>>> GetListingCapitalSeriesAsync(
         IReadOnlyList<IInvestmentTransactionRepository.UserCapitalFlowInput> capitalInputs, Currency targetCurrency, DateTime start,
-        DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct)
+        DateTime end, IReadOnlySet<long> listingIds, CancellationToken ct, bool strict = false)
     {
         if (listingIds.Count == 0) return new Dictionary<long, IReadOnlyDictionary<DateTime, decimal>>();
         var endDate = DateOnly.FromDateTime(end);
         var flows = capitalInputs.Where(f => listingIds.Contains(f.AssetListingId) && f.TradeDate <= endDate).Select(ToCapitalFlow).ToList();
         var rates = await LoadCapitalRatesAsync(flows.Where(f => f.Type == InvestmentTransactionType.Buy).ToList(),
-            targetCurrency, end.Date, ct);
+            targetCurrency, end.Date, ct, strict);
         return flows.GroupBy(f => f.AssetListingId).ToDictionary(g => g.Key,
-            g => (IReadOnlyDictionary<DateTime, decimal>)BuildCapitalSeries(g, targetCurrency, rates, start.Date, end.Date, skipUnconvertible: false));
+            g => (IReadOnlyDictionary<DateTime, decimal>)BuildCapitalSeries(g, targetCurrency, rates, start.Date, end.Date, skipUnconvertible: false, requireBuyPrices: strict));
     }
 
     private async Task<Dictionary<string, IReadOnlyDictionary<DateTime, decimal>>> LoadCapitalRatesAsync(
         IReadOnlyCollection<InvestmentCapitalFlow> flows,
         Currency targetCurrency,
         DateTime endDate,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool strict = false)
     {
         Dictionary<string, IReadOnlyDictionary<DateTime, decimal>> ratesByCurrency =
             new(StringComparer.OrdinalIgnoreCase);
@@ -96,7 +98,8 @@ internal class InvestmentCapitalSeriesService(
             var source = new Currency(0, group.Key, group.Key);
             var dates = group.Select(flow => flow.Date).Distinct().ToList();
             // Load the history once and carry rates across non-publishing days.
-            var rates = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, targetCurrency, dates.Min(), endDate, ct);
+            var rateStart = strict ? new RateCalculationPeriod(dates.Min(), endDate).FxStart : dates.Min();
+            var rates = await CurrencyRateSeries.LoadAsync(currencyExchangeService, source, targetCurrency, rateStart, endDate, ct, fillBeforeFirstRate: !strict);
             // When the range has no rate, resolve the purchase dates and the closing date
             // just as point valuation does, once per currency/date, never once per chart day.
             // A buy without its trade-date rate is converted at each day's rate (the as-of fallback).

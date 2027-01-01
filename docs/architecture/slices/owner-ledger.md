@@ -150,7 +150,7 @@ flowchart TB
 | Components | `Features/Transactions` (page, forms, dialogs, typed clients `CashTransactionsHttpClient`, `BondTransactionsHttpClient`, `InvestmentTradesHttpClient`) |
 | Api | `Features/Transactions/{Cash,Bonds,Investments}/Controllers`, `Features/Portfolio/Dividends`, `Features/Dashboard/Controllers/TransactionLogController.cs` |
 | Contracts | `Transactions` (owner requests), `Dashboard` (transaction log DTOs) |
-| Application | `Transactions/*`, `Dashboard/TransactionLogService.cs`, `Dashboard/TransactionTopMoversService.cs` |
+| Application | `Transactions/*`, `Dashboard/TransactionLogService.cs`, `Dashboard/TransactionTopMoversService.cs`, `Dashboard/TransactionDailyValuesService.cs` |
 | Domain | `Transactions/{Cash,Bonds,Investments,Shared}` |
 | Infrastructure | `Features/Transactions/*/Repositories`, `Features/Transactions/Shared` (cache decorator, timestamps, running totals) |
 
@@ -161,6 +161,7 @@ flowchart TB
 - Positions and walk: `OwnerLedgerWalkTests` (Tests.Unit/Domain), `SqliteOwnerLedgerReadTests`, `SqliteOwnerEntryRepositoryTests`, `OwnerEntryPostingTimeTests`.
 - History: `TransactionLogServiceTests`, `TransactionLogPagingTests`, `TransactionLogSearchTests`, `TransactionLogHasAnyTests`, [OwnerRunningTotalsTests](../../../code/FinanceManager.Tests.Integration/Repositories/OwnerRunningTotalsTests.cs).
 - Top movers: `TransactionTopMoversServiceTests`, `TransactionLogControllerTopMoversTests`, `TransactionLogTopMoversTests`, and `TransactionLogSearchTests.TopMoversRankEachCurrencyByValueInTheDatabase` on every provider.
+- Daily values: `TransactionDailyValuesServiceTests`, `InvestmentDailyValuesTests`, `TransactionDailyValuesTests`.
 - Deletion: `UserDeletionTests`.
 
 ## Detailed rules
@@ -210,6 +211,15 @@ The page and the card share their presentation: [`TransactionDayGroup.Build`](..
 `GET api/TransactionLog/Days/{userId}` takes the same filters and returns the distinct UTC days, ascending, that have at least one matching transaction, read with `GetDays` / `GetDaysByUser` as one distinct query per selected kind. The page asks for them each time its custom range picker opens, for all history up to now, and marks those days with a dot. A failed request leaves the picker without marks.
 
 `GET api/TransactionLog/TopMovers/{userId}` shares the same filter binding and returns the five largest inflows and outflows of the whole filtered selection for the Top movers card. [TransactionTopMoversService](../../../code/FinanceManager.Application/Dashboard/TransactionTopMoversService.cs) asks each selected reader (`GetTopMovers` / `GetTopMoversByUser`) for the five largest positive and negative values per currency, ranked in the database. Cash and dividends use the amount, trades their cash impact in the trade currency, and bonds units times the definition's `UnitValue` in the bond's currency (entries whose definition is missing are skipped). Dividends are only inflows. A priced sale qualifies as an inflow when its net cash impact is positive, and a priced purchase qualifies as an outflow when its impact is negative. Unpriced trades are excluded and counted in `UnpricedTrades`. The service then converts each currency once to the owner's preferred currency (PLN when unset) at the latest rate in the seven days up to the range end, or up to now when the range ends in the future. A minor quote unit (GBX, ZAC, ILA) uses a hundredth of its major currency's rate and keeps its native amount; a preferred minor unit is priced through its major currency the same way, so GBP converts to GBX at 100 without a published quote. One positive rate per currency keeps each currency's order, so the per-currency candidates always contain the overall top five. Entries in a currency without a rate are left out and the currency is returned in `UnrankedCurrencies`. The response keeps native amounts, with bonds in units.
+
+`GET api/TransactionLog/DailyValues/{userId}` returns one point per day with cash, cash owed, bonds, investments and their total, plus the end of the day before the range, which every change is measured from. [TransactionDailyValuesService](../../../code/FinanceManager.Application/Dashboard/TransactionDailyValuesService.cs) accepts any selection of kinds and currencies; dividends count as investments, and search, direction and labels never change a balance. A range can cover at most 100 years.
+
+- **Cutoff.** Every kind stops at the end of today (UTC), like Dashboard net worth. Cash is carried forward over days without activity.
+- **Currency.** One currency, picked or the only one among the values, keeps its original amounts. Otherwise every value is converted to the preferred currency (PLN when unset) at that day's rate, and `ConvertedCurrencies` names them. Investment purchase cost, used for holdings without a price and for capital, is converted at the trade-date rates instead, as in net worth and the Portfolio capital line. All parts share one `MoneyFlowRateCache` range that starts seven days before the first value. The last known rate is carried forward, and a later rate is never used for an earlier day.
+- **Cash owed** sums the currencies below zero on that day, so it is zero or negative.
+- **Left out.** A day is `IsPartial` when a currency without a rate or a holding without a price or known purchase cost is missing from it. `MissingCurrencies` and `MissingHoldings` name them. A part is null when something was held but none of it could be valued, and zero when nothing was held.
+- **Rounding.** Each part is rounded to two decimals and the total is their sum. Net worth rounds the sum instead, so the two can differ by 0.02.
+- **One kind.** Bonds and investments alone also carry capital, and investments the benchmark, from the [value hero read](portfolio-valuation.md).
 
 ### User deletion
 

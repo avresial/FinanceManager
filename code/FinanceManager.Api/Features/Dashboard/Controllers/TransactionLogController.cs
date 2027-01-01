@@ -24,6 +24,7 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
     private const int _maxCurrencies = 100;
     private const int _maxLabels = TransactionLogQuery.MaxLabels;
     private const int _maxLabelLength = 200;
+    private const int _maxDailyValuesYears = 100;
 
     /// <summary>Whether the user has recorded any cash, bond, investment or dividend transaction.</summary>
     [HttpGet("Exists/{userId:int}")]
@@ -177,6 +178,30 @@ public class TransactionLogController(ITransactionLogService transactionLogServi
             return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
 
         return Ok(await holdingsValue.GetAsync(ownerId, query.Kinds![0], query, cancellationToken));
+    }
+
+    /// <summary>
+    /// Daily cash, cash owed, bond and investment values of the selected kinds (all when none is given; dividends count as investments)
+    /// and the end of the day before the range. One currency keeps its original amounts; several are converted to the owner's settings
+    /// currency at each day's rate. Search, direction and labels are validated but never change a balance.
+    /// </summary>
+    [HttpGet("DailyValues/{userId:int}")]
+    [ProducesResponseType<TransactionDailyValuesDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> DailyValues(int userId, [FromQuery] TransactionLogFilterQuery filter,
+        [FromServices] TransactionDailyValuesService dailyValues, CancellationToken cancellationToken = default)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId) || ownerId == 0 || ownerId != userId)
+            return Forbid();
+        // Every day is valued, so an open-ended range has to be refused rather than calculated.
+        if (filter.End.Year - filter.Start.Year > _maxDailyValuesYears)
+            ModelState.AddModelError("start", $"The range can cover at most {_maxDailyValuesYears} years.");
+        if (BuildQuery(filter) is not TransactionLogQuery query)
+            return ValidationProblem(statusCode: StatusCodes.Status400BadRequest, modelStateDictionary: ModelState);
+
+        return Ok(await dailyValues.GetAsync(ownerId, query, cancellationToken));
     }
 
     /// <summary>

@@ -13,6 +13,7 @@ internal static class Registration
         services.AddScoped<ITransactionLogService, TransactionLogService>();
         services.AddScoped<TransactionCashBalanceService>();
         services.AddScoped<TransactionHoldingsValueService>();
+        services.AddScoped<TransactionDailyValuesService>();
         services.AddScoped<ITransactionTopMoversService, TransactionTopMoversService>();
         services.AddSingleton<ICacheInvalidator, CacheInvalidator>();
         return services;
