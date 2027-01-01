@@ -11,7 +11,7 @@
     padding: 0 9px;
     border: 0;
     border-radius: 7px;
-    background: var(--soft);
+    background: var(--fm-nested);
 }
 
 .fm-bonds-tools input::placeholder {
@@ -66,7 +66,7 @@ ul {
 }
 
 .fm-bonds-row[aria-expanded="true"] {
-    background: var(--soft);
+    background: var(--fm-nested);
 }
 
 .fm-bonds-row > span,
@@ -126,7 +126,7 @@ ul {
     button.fm-bonds-row:hover,
     .fm-bonds-none button:hover,
     .fm-bonds-more:hover {
-        background: var(--soft);
+        background: var(--fm-nested);
     }
 }
 

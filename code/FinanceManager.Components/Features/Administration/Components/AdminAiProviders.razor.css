@@ -72,7 +72,7 @@
 .fm-ai-providers ::deep .fm-ai-input .mud-input {
     min-height: 44px;
     border-radius: 8px;
-    background: var(--mud-palette-action-default-hover);
+    background: var(--fm-nested);
 }
 
 .fm-ai-providers ::deep .fm-ai-input .mud-input-slot {
