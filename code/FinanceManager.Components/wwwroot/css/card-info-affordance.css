@@ -58,14 +58,19 @@
 }
 
 /* Tooltip surfaces use a compact, card-like treatment instead of MudBlazor's
-   plain browser-style text box. */
-.fm-card-info-tooltip {
+   plain browser-style text box. MudBlazor paints its own background, text and arrow colours
+   through .mud-tooltip.mud-tooltip-default, so these selectors repeat both classes to win. */
+.mud-tooltip.mud-tooltip-default.fm-card-info-tooltip {
     border: 1px solid var(--mud-palette-lines-default);
     border-radius: 10px;
-    background: var(--mud-palette-surface);
+    background-color: var(--mud-palette-surface);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
     color: var(--mud-palette-text-primary);
     padding: 0;
+}
+
+.mud-tooltip.mud-tooltip-default.fm-card-info-tooltip.mud-tooltip-arrow::after {
+    border-top-color: var(--mud-palette-surface);
 }
 
 .fm-card-info-tooltip-panel {
