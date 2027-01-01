@@ -14,6 +14,7 @@ const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 const offlineAssetsInclude = [/\.dll$/, /\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.woff2?$/, /\.dat$/, /\.blat$/, /\.ico$/, /manifest\.webmanifest$/, /android-chrome-\d+x\d+\.png$/];
 const offlineAssetsExclude = [/^service-worker\.js$/];
 const reuseGroupSize = 8;
+const updateDownloads = 2;
 
 // Replace with your base path if you are hosting on a subfolder. Ensure there is a trailing '/'.
 const base = "/";
@@ -49,11 +50,36 @@ async function onInstall(event) {
         }
 
         // Download the rest. A single failure fails the install, so an incomplete version never takes over.
-        await cache.addAll(missing.map(asset => new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' })));
+        const requests = missing.map(asset => new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' }));
+        // With nothing to reuse (first install) download everything at once. An update runs behind an open
+        // page, so it leaves connections and bandwidth for that page.
+        if (requests.length === assets.length) await cache.addAll(requests);
+        else await addFewAtATime(cache, requests);
+
+        // Accepting an older waiting version deletes every other cache, including this one.
+        if (!await caches.has(cacheName)) throw new Error('The cache was removed during install.');
     } catch (error) {
         if (!cacheExisted) await caches.delete(cacheName);
         throw error;
     }
+}
+
+// Like cache.addAll, with a limited number of downloads in flight. It settles only when none are left running.
+async function addFewAtATime(cache, requests) {
+    const queue = [...requests];
+    let failed = false;
+    const results = await Promise.allSettled(Array.from({ length: updateDownloads }, async () => {
+        while (!failed && queue.length > 0) {
+            try {
+                await cache.add(queue.shift());
+            } catch (error) {
+                failed = true;
+                throw error;
+            }
+        }
+    }));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
 }
 
 // Copies the file only when its bytes still match the manifest, so a damaged or outdated entry is downloaded.
