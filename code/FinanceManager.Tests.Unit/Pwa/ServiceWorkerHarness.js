@@ -15,7 +15,7 @@ const oldCache = 'offline-cache-old';
 
 function world() {
     const stores = new Map();
-    const state = { fetched: [], bulk: [], running: 0, maxRunning: 0, failing: new Set(), onFetch: () => { }, putError: null, matchError: null };
+    const state = { fetched: [], bulk: [], running: 0, maxRunning: 0, failing: new Set(), onFetch: () => { }, putError: null, storageFull: false, matchError: null };
 
     const download = async request => {
         state.fetched.push(request.url);
@@ -32,16 +32,21 @@ function world() {
         }
     };
 
+    const store = (entries, url, response) => {
+        if (state.storageFull) throw new Error('quota exceeded');
+        entries.set(url, response);
+    };
+
     const cacheOf = entries => ({
         put: async (url, response) => {
             if (state.putError) throw state.putError;
-            entries.set(url, response);
+            store(entries, url, response);
         },
-        add: async request => { entries.set(request.url, await download(request)); },
+        add: async request => { store(entries, request.url, await download(request)); },
         addAll: async requests => {
             state.bulk.push(requests.length);
             const responses = await Promise.all(requests.map(download));
-            requests.forEach((request, i) => entries.set(request.url, responses[i]));
+            requests.forEach((request, i) => store(entries, request.url, responses[i]));
         }
     });
 
@@ -140,7 +145,7 @@ const scenarios = {
         clone: () => ({ ok: true, clone: () => null, arrayBuffer: async () => { throw new Error('unreadable'); } })
     })),
     cacheReadFails: () => downloads(everything, w => { w.state.matchError = new Error('read failed'); }),
-    cacheWriteFails: () => downloads(everything, w => { w.state.putError = new Error('quota'); }),
+    copyFails: () => downloads(everything, w => { w.state.putError = new Error('quota'); }),
     noSubtleCrypto: () => downloads(everything, () => { }, {}),
     hashingFails: () => downloads(everything, () => { }, { subtle: { digest: async () => { throw new Error('no'); } } }),
     leftoverPartialCache: () => downloads(changedOnly, w => {
@@ -166,6 +171,13 @@ const scenarios = {
         await w.install();
         await w.assertComplete();
     },
+    storageFull: async () => {
+        const w = world();
+        w.seed();
+        w.state.storageFull = true;
+        await assert.rejects(w.install(), /quota exceeded/);
+        assert.deepEqual([...w.stores.keys()], [oldCache]);
+    },
     failedDownloadKeepsExistingCache: async () => {
         const w = world();
         w.seed(newCache);
@@ -181,7 +193,8 @@ const scenarios = {
     }
 };
 
-scenarios[scenarioName]().catch(error => {
-    console.error(error.stack ?? error);
-    process.exit(1);
-});
+// Node exits normally when a promise never settles, so only a finished scenario may report success.
+process.exitCode = 1;
+scenarios[scenarioName]().then(
+    () => { process.exitCode = 0; },
+    error => console.error(error.stack ?? error));
