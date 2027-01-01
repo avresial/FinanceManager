@@ -1,19 +1,12 @@
 .auth-page {
     color-scheme: light dark;
-    --auth-canvas: #faf8f3;
-    --auth-text: #23201b;
-    --auth-muted: #60584d;
-    --auth-line: #d7d0c3;
+    --auth-text: #212121;
     --auth-accent: #ffb528;
     --auth-accent-hover: #ffc452;
     --auth-focus: #805100;
-    --auth-button: #efeae0;
-    --auth-button-hover: #e6dece;
     --auth-tint: #ffb52838;
-    --auth-field: #fffdf9;
-    --auth-field-border: #8d8477;
+    --auth-field-border: #888;
     --auth-error: #a12621;
-    background: var(--auth-canvas);
     color: var(--auth-text);
     min-height: calc(100dvh - var(--fm-safe-top, 0px) - var(--fm-safe-bottom, 0px));
     padding-bottom: 3rem;
@@ -23,16 +16,9 @@
 
 @media (prefers-color-scheme: dark) {
     .auth-page {
-        --auth-canvas: #121212;
-        --auth-text: #efede8;
-        --auth-muted: #bcb8af;
-        --auth-line: #393632;
+        --auth-text: #ececec;
         --auth-focus: #ffbe48;
-        --auth-button: #292623;
-        --auth-button-hover: #37322d;
         --auth-tint: #ffb52826;
-        --auth-field: #22201e;
-        --auth-field-border: #817a71;
         --auth-error: #ff9a94;
     }
 }
@@ -107,7 +93,7 @@ h1 {
     padding: 0 .75rem;
     border: 1px solid var(--auth-field-border);
     border-radius: .5625rem;
-    background: var(--auth-field);
+    background: var(--fm-nested);
     color: var(--auth-text);
     font: inherit;
     font-size: 1rem;
@@ -115,7 +101,7 @@ h1 {
 
 .auth-page ::deep .auth-input:has(button) input { padding-inline-end: 46px; }
 
-.auth-page ::deep .auth-input input:hover:not(:focus) { border-color: var(--auth-muted); }
+.auth-page ::deep .auth-input input:hover:not(:focus) { border-color: var(--mud-palette-text-secondary); }
 
 .auth-page ::deep .auth-input input:focus {
     outline: 2px solid var(--auth-focus);
@@ -126,9 +112,9 @@ h1 {
 .auth-page ::deep .auth-input input[aria-invalid="true"] { border-color: var(--auth-error); }
 .auth-page ::deep .auth-input input[aria-invalid="true"]:focus { outline-color: var(--auth-error); }
 
-/* A filled-in field keeps the field colours instead of the browser's own. */
+/* A filled-in field keeps the field colours instead of the browser's own. The page colour under the see-through fill hides it. */
 .auth-page ::deep .auth-input input:autofill {
-    box-shadow: inset 0 0 0 46px var(--auth-field);
+    box-shadow: inset 0 0 0 46px var(--fm-nested), inset 0 0 0 46px var(--mud-palette-background);
     -webkit-text-fill-color: var(--auth-text);
     caret-color: var(--auth-text);
 }
@@ -137,7 +123,7 @@ h1 {
     grid-area: 1 / 2;
     display: grid;
     place-items: center;
-    color: var(--auth-muted);
+    color: var(--mud-palette-text-secondary);
 }
 
 .auth-page ::deep .auth-input button:hover { color: var(--auth-text); }
@@ -150,7 +136,7 @@ h1 {
     padding-top: .25rem;
     font-size: .8125rem;
     line-height: 1.125rem;
-    color: var(--auth-muted);
+    color: var(--mud-palette-text-secondary);
 }
 
 .auth-page ::deep .auth-error { color: var(--auth-error); }
@@ -209,12 +195,12 @@ h1 {
     justify-content: center;
     margin-top: .25rem;
     padding-top: .25rem;
-    border-top: 1px solid var(--auth-line);
+    border-top: 1px solid var(--mud-palette-lines-default);
 }
 
 .auth-page ::deep .auth-copy {
     margin: 0 0 1.25rem;
-    color: var(--auth-muted);
+    color: var(--mud-palette-text-secondary);
 }
 
 .auth-page ::deep .auth-copy.auth-error { color: var(--auth-error); }
