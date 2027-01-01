@@ -109,7 +109,8 @@ public class InvestmentRateCardTests
         card.Find("[role=alert] button").Click();
 
         card.WaitForAssertion(() => Assert.Contains("25.00%", card.Find(".summary").TextContent));
-        _snapshots.Verify(x => x.SetAsync(_key, It.Is<InvestmentRateCardSnapshot>(s => s.Model!.Salaries[11] == 1000)), Times.Once);
+        // The write follows the paint.
+        card.WaitForAssertion(() => _snapshots.Verify(x => x.SetAsync(_key, It.Is<InvestmentRateCardSnapshot>(s => s.Model!.Salaries[11] == 1000)), Times.Once));
     }
 
     [Theory]
@@ -135,7 +136,8 @@ public class InvestmentRateCardTests
         Assert.Equal(matches ? 0 : 1, card.FindAll("[role=status]").Count);
         pending.SetResult();
         card.WaitForAssertion(() => Assert.Equal(12, card.FindAll(".month").Count));
-        _snapshots.Verify(s => s.SetAsync(_key, It.IsAny<InvestmentRateCardSnapshot>()), matches ? Times.Never() : Times.Once());
+        // The write follows the paint.
+        card.WaitForAssertion(() => _snapshots.Verify(s => s.SetAsync(_key, It.IsAny<InvestmentRateCardSnapshot>()), matches ? Times.Never() : Times.Once()));
     }
 
     private static decimal[] Repeat(decimal value) => [.. Enumerable.Repeat(value, 12)];
