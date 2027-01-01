@@ -332,7 +332,6 @@ public partial class TimeSeriesValueCard
                 // 0.1px at rest, so hovering never showed a tooltip.
                 Shared = true,
                 Intersect = false,
-                Theme = Mode.Dark,
                 // Pin the tooltip to the plot's top-left corner. The card is
                 // overflow:hidden, which would clip a cursor-following tooltip near the chart edges. A
                 // fixed tooltip always renders inside the visible plot area while the
