@@ -66,4 +66,11 @@ public interface IInvestmentValuationService
     /// <summary>Same as the overload above, for the given listings only.</summary>
     Task<IReadOnlyDictionary<DateTime, decimal>> GetUserValueSeriesAsync(int userId, Currency targetCurrency, DateTime start, DateTime end,
         IReadOnlySet<long> listingIds, CancellationToken ct);
+
+    /// <summary>
+    /// One row per day and open listing of <paramref name="listingIds"/>: the market value, not converted, in the quote's currency, or before
+    /// the first quote the remaining purchase cost in <paramref name="costCurrency"/>, converted at the trade-date rates like the capital series.
+    /// </summary>
+    Task<IReadOnlyList<InvestmentDayValue>> GetDailyValuesAsync(int userId, Currency costCurrency, DateTime start, DateTime end,
+        IReadOnlySet<long> listingIds, CancellationToken ct = default);
 }

@@ -94,10 +94,7 @@ public sealed class TransactionHoldingsValueService(
         var charted = held.Where(listing => CanChart(groups, listing.Key)).ToList();
         if (charted.Count == 0) return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), [], null);
 
-        var benchmarkId = (await users.GetUser(userId))?.PreferredBenchmarkListingId;
-        var name = benchmarkId is long id ? (await listings.Get(id, ct))?.Ticker : null;
-        // An unknown listing falls back to the default benchmark, so the name follows it.
-        if (name is null) benchmarkId = null;
+        var (benchmarkId, name) = await GetBenchmarkAsync(userId, ct);
 
         List<HoldingsValueSeriesDto> series = [];
         foreach (var listing in charted)
@@ -111,8 +108,14 @@ public sealed class TransactionHoldingsValueService(
                 listing.Select(position => position.Id).ToHashSet(), ct);
             AddSeries(series, listing.Key, HoldingsValueTimeline.Build(value, invested, shadow.Values, chartEnd), shadow.UnavailableReason);
         }
-        return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), series, name ?? DefaultBenchmarkName);
+        return new(WithClosedCurrencies(groups, held.Select(listing => listing.Key)), series, name);
     }
+
+    /// <summary>The benchmark the user picked. An unknown listing falls back to the default benchmark, so the name follows it.</summary>
+    internal async Task<(long? ListingId, string Name)> GetBenchmarkAsync(int userId, CancellationToken ct) =>
+        (await users.GetUser(userId))?.PreferredBenchmarkListingId is long id && (await listings.Get(id, ct))?.Ticker is string ticker
+            ? (id, ticker)
+            : (null, DefaultBenchmarkName);
 
     // Positions closed during the range count as held. One whose denomination is unknown belongs to no currency and cannot be charted.
     private async Task<List<IGrouping<string, int>>> GetBondsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
@@ -126,7 +129,7 @@ public sealed class TransactionHoldingsValueService(
     }
 
     // Every listing traded up to the range end, marked when it was held in the range.
-    private async Task<List<IGrouping<string, (long Id, bool Held)>>> GetListingsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
+    internal async Task<List<IGrouping<string, (long Id, bool Held)>>> GetListingsByCurrencyAsync(int userId, DateTime start, DateTime end, CancellationToken ct)
     {
         var inputs = await trades.GetValuationInputsByUser(userId, DateOnly.FromDateTime(start), DateOnly.FromDateTime(end), ct);
         var held = inputs.OpeningPositions.Where(p => p.Quantity != 0m).Select(p => p.AssetListingId)
@@ -164,14 +167,14 @@ public sealed class TransactionHoldingsValueService(
     private async Task<Currency> GetCurrencyAsync(string code, CancellationToken ct) =>
         await currencies.GetByCode(code, ct) ?? new Currency(0, code, code);
 
-    private static string? CurrencyCode(string? code)
+    internal static string? CurrencyCode(string? code)
     {
         var trimmed = code?.Trim().ToUpperInvariant();
         return trimmed is { Length: 3 } && trimmed.All(char.IsAsciiLetter) ? trimmed : null;
     }
 
     // Quote units such as GBX are valued in their major currency, as in the Asset appreciation groups.
-    private static string? ListingCurrencyCode(string? code) =>
+    internal static string? ListingCurrencyCode(string? code) =>
         code?.Trim() is string trimmed && DefaultCurrency.MinorQuoteUnits.TryGetValue(trimmed, out var major) ? major : CurrencyCode(code);
 
     private static AssetAppreciationGroupDto ToDto(AssetAppreciationGroup group) => new(group.Currency, group.CapitalValue, group.CurrentValue,

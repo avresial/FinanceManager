@@ -45,13 +45,14 @@ public class AssetsServiceBond(
 
         // Every day carries an explicit value so a bond sold to zero does not keep yesterday's asset value.
         List<(TimeSeriesModel Value, decimal Principal)> series = [];
-        List<MoneyFlowAmount> amounts = [];
+        List<MoneyFlowAmount> amounts = [], principals = [];
         foreach (var (day, positions) in walk.EachDayEnd(start, end))
         {
             amounts.Clear();
-            var missingBonds = HeldBalanceAmounts.AddBonds(amounts, day, positions.Where(p => p.Value > 0m), bondDashboardContext, valuation, out var principal);
+            principals.Clear();
+            var missingBonds = HeldBalanceAmounts.AddBonds(amounts, day, positions.Where(p => p.Value > 0m), bondDashboardContext, valuation, principals);
             var value = new TimeSeriesModel(day, amounts.Sum(amount => amount.Amount)) { IsPriced = missingBonds.Count == 0, MissingBonds = missingBonds };
-            series.Add((value, principal));
+            series.Add((value, principals.Sum(principal => principal.Amount)));
         }
 
         return series;
