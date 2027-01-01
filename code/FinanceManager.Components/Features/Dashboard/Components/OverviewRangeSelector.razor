@@ -1,0 +1,66 @@
+@using FinanceManager.Components.Shared.Helpers
+@implements IAsyncDisposable
+
+<div class="fm-overview-range">
+    <DateRangeSelector Ranges="Ranges" SelectedRange="@_selected" SelectedRangeChanged="SelectRange" Start="Start" End="End"
+                       MonthStart="DateTime.UtcNow" IsMobile="_isMobile" MaxDate="DateTime.UtcNow.Date"
+                       CustomDateRange="_customRange" CustomDateRangeChanged="SelectCustomRange" />
+</div>
+
+@code {
+    private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
+    // The range these pages open with.
+    private string _selected = "1M";
+    private DateRange? _customRange;
+    private bool _isMobile;
+
+    [Inject] public IBrowserViewportService BrowserViewportService { get; set; } = default!;
+    [Inject] public ILogger<OverviewRangeSelector> Logger { get; set; } = default!;
+
+    [Parameter, EditorRequired] public IReadOnlyList<string> Ranges { get; set; } = [];
+    /// <summary>Turns a choice into its dates at the given moment. 1M must give the range the page opens with.</summary>
+    [Parameter] public Func<string, DateTime, (DateTime Start, DateTime End)> GetRange { get; set; } = DateRangeHelper.GetOverviewRange;
+    [Parameter, EditorRequired] public DateTime Start { get; set; }
+    [Parameter, EditorRequired] public DateTime End { get; set; }
+    [Parameter, EditorRequired] public Action<(DateTime Start, DateTime End)> DateChanged { get; set; } = default!;
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => !firstRender ? Task.CompletedTask
+        : BrowserViewportService.SubscribeAsync(_viewportSubscriptionId, async args =>
+        {
+            // Same breakpoint as the Transactions page, so the row reads the same on both.
+            var isMobile = args.Breakpoint is Breakpoint.Xs or Breakpoint.Sm or Breakpoint.Md;
+            if (isMobile == _isMobile) return;
+            _isMobile = isMobile;
+            await InvokeAsync(StateHasChanged);
+        }, fireImmediately: true);
+
+    private void SelectRange(string range)
+    {
+        _selected = range;
+        DateChanged(GetRange(range, DateTime.UtcNow));
+    }
+
+    private void SelectCustomRange(DateRange? range)
+    {
+        if (range is not { Start: DateTime start, End: DateTime end }) return;
+        // MudDateRangePicker echoes DateRangeChanged when its DateRange parameter is updated.
+        if (_selected == DateRangeHelper.CustomRangeKey && _customRange?.Start == start && _customRange?.End == end) return;
+
+        _customRange = range;
+        _selected = DateRangeHelper.CustomRangeKey;
+        var now = DateTime.UtcNow;
+        DateChanged(DateRangeHelper.GetRange(_selected, DateTime.SpecifyKind(start, DateTimeKind.Utc), end, now, now, now));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await BrowserViewportService.UnsubscribeAsync(_viewportSubscriptionId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Failed to unsubscribe from BrowserViewportService");
+        }
+    }
+}

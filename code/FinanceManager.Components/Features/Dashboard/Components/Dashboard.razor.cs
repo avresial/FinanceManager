@@ -18,6 +18,8 @@ public partial class Dashboard : ComponentBase
     private const int _half = 6;
     private const int _full = 12;
 
+    private static readonly string[] _ranges = ["Month", "1M", "3M", "6M", "YTD"];
+
     // Default order and large-screen widths (preferred, max) of every card. Time-series charts
     // read well wide; distribution, list and summary cards are capped at half width so they are
     // never stretched. See DashboardCardLayout for how the visible cards fill rows. The widths after them
@@ -134,7 +136,7 @@ public partial class Dashboard : ComponentBase
     private bool IsAutoHiddenWhenEmpty(string cardId) =>
         _overview is not null && DashboardCardVisibilityRules.IsAutoHiddenWhenEmpty(cardId, _overview);
 
-    // DashboardDatePicker exposes a synchronous Action callback, so kick off the
+    // OverviewRangeSelector exposes a synchronous Action callback, so kick off the
     // reload without awaiting; LoadOverview owns its own state and error handling.
     public void DateChanged((DateTime Start, DateTime End) changed)
     {

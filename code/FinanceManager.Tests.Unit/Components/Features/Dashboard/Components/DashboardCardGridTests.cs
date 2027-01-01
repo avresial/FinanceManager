@@ -72,7 +72,7 @@ public class DashboardCardGridTests
     }
 
     [Fact]
-    public async Task ArrangeMode_ReplacesActionsAndKeepsCardsMounted()
+    public async Task ArrangeMode_HidesActionsAndKeepsCardsMounted()
     {
         await using var context = CreateContext();
         var (actions, cut) = RenderGrid(context);
@@ -82,8 +82,8 @@ public class DashboardCardGridTests
 
         Assert.Equal(["a", "b", "c"], TileIds(cut));
         Assert.Empty(actions.FindAll("[data-testid=arrange-start]"));
-        // The page's own controls stay rendered, or the date picker would forget the chosen range.
-        Assert.Contains("page controls", actions.Markup);
+        // The page's own controls stay rendered but hidden, or the range selector would forget the chosen range.
+        Assert.Equal("page controls", cut.Find("div[style='display:none']").TextContent);
         Assert.All(cut.FindComponents<DashboardCardSlot>(), slot => Assert.Contains("d-none", slot.Markup));
 
         actions.Find("[data-testid=arrange-done]").Click();

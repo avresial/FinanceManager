@@ -427,7 +427,7 @@ public class DashboardRefreshIndicatorTests
         AddCardStub<WorthALookCard>(context, DashboardCards.WorthALook);
         AddCardStub<RecurringTransactionDetectorCard>(context, DashboardCards.RecurringTransactions);
         AddCardStub<TransactionLogCard>(context, DashboardCards.TransactionLog);
-        context.ComponentFactories.AddStub<DashboardDatePicker>();
+        context.ComponentFactories.AddStub<OverviewRangeSelector>();
         context.ComponentFactories.AddStub<DashboardRowFiller>();
         // Most tests cover refresh behaviour, so every card renders at once instead of waiting for the viewport.
         if (renderCardsImmediately)
