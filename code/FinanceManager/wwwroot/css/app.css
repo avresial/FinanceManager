@@ -93,8 +93,9 @@ body {
 /* The open desktop menu: its longest line, "FinanceManager", and room beside it. MudBlazor places the app bar and the page from
    this variable too, so it is set on their shared parent. In rem because the text grows with the browser's text size;
    the minimum keeps room for the user's name and plan at small sizes, where the avatar, arrow and gaps stay the same.
-   The phone menu keeps MudBlazor's width. */
-.mud-layout:has(> .fm-menu-drawer.mud-drawer-mini) {
+   The phone menu keeps MudBlazor's width. The account menu opens outside the layout and is as wide. */
+.mud-layout:has(> .fm-menu-drawer.mud-drawer-mini),
+body:has(.fm-menu-drawer.mud-drawer-mini) .fm-user-popover {
     --mud-drawer-width-left: max(12rem, 176px);
 }
 
@@ -414,6 +415,64 @@ code {
 @media (pointer: coarse) {
     .fm-card-width-menu .mud-menu-item {
         min-height: 44px;
+    }
+}
+
+/* The account menu (UserMenu.razor) opens outside its component too. It floats 8px from the window edge and from the user's
+   row, and its texts start where the name in that row does. */
+.mud-popover.fm-user-popover {
+    width: calc(var(--mud-drawer-width-left) - 16px);
+    margin: -8px 0 0 8px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 16px;
+}
+
+.fm-user-popover .mud-menu-list {
+    padding: 5px;
+}
+
+.fm-user-popover .mud-menu-item {
+    min-height: 36px;
+    padding: 0 10px;
+    /* Follows the panel's corners, inside its border and padding. */
+    border-radius: 10px;
+}
+
+.fm-user-popover .mud-menu-item .mud-menu-item-text {
+    margin: 0;
+    font-size: .875rem;
+}
+
+.fm-user-popover .mud-menu-item .mud-menu-item-icon {
+    color: var(--mud-palette-text-secondary);
+    font-size: 1.25rem;
+}
+
+/* MudBlazor's own hover shade hardly shows on the raised colour of the dark theme. */
+.fm-user-popover .mud-menu-item:is(:hover, :focus, :active) {
+    background-color: color-mix(in srgb, var(--mud-palette-text-primary) 8%, transparent);
+}
+
+.fm-user-popover .mud-menu-item:focus-visible {
+    outline: 2px solid var(--fm-primary-text);
+    outline-offset: -2px;
+}
+
+.fm-user-popover .mud-menu-list > .mud-divider {
+    width: auto;
+    margin: 5px 10px;
+    border-color: var(--mud-palette-lines-default);
+}
+
+@media (pointer: coarse), (max-width: 959.98px) {
+    .fm-user-popover .mud-menu-item {
+        min-height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mud-popover.fm-user-popover {
+        transition: none !important;
     }
 }
 

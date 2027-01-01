@@ -27,6 +27,8 @@ public class UserMenuTests
 
         popovers.WaitForAssertion(() => Assert.Equal(isAdmin ? ["Admin", "Settings", "Log out"] : ["Settings", "Log out"],
             popovers.FindAll("[role='menuitem']").Select(item => item.TextContent.Trim())));
+        // A line sets Log out apart.
+        Assert.Equal("nav-logout", Assert.Single(popovers.FindAll(".fm-user-popover hr")).NextElementSibling?.GetAttribute("data-testid"));
         // Exactly one control, carrying both the name and the state.
         var control = Assert.Single(cut.FindAll("button, [role='button'], [tabindex='0'], [aria-haspopup]"));
         Assert.Equal("true", control.GetAttribute("aria-expanded"));
