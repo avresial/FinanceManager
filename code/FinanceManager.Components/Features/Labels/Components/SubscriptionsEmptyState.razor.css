@@ -39,7 +39,7 @@
     height: 56px;
     border-radius: 50%;
     background: var(--fm-primary-tint);
-    color: var(--fm-primary-text);
+    color: var(--mud-palette-primary);
 }
 
 .fm-subempty-message h2 {

@@ -338,12 +338,14 @@ There is one amber, one red and one warning orange. Use these values instead of 
 
 | Role | Value | Dark | Light |
 |---|---|---|---|
-| Amber fill, border or mark | `--mud-palette-primary` | `#ffa000` | `#ffb300` |
+| Amber fill, border or mark, or a decorative icon with a text label | `--mud-palette-primary` | `#ffa000` | `#ffb300` |
 | Text on an amber fill | `--mud-palette-primary-text` | 87% black | 87% black |
-| Amber text, link, icon or focus ring | `--fm-primary-text` | `#ffa000` | `#805100` |
+| Amber text, link, focus ring, or icon that carries the meaning alone | `--fm-primary-text` | `#ffa000` | `#805100` |
 | Amber tint behind a selected item or icon | `--fm-primary-tint` | 17% primary | 17% primary |
 | Error, destructive action | `--mud-palette-error` | `#ef9a9a` | `#c62828` |
 | Warning | `--mud-palette-warning` | `#ffb74d` | `#b23c00` |
+
+Small icons next to a visible label, such as the label chips, the round transaction icons and the empty states, stay bright amber in the light theme. This is the product owner's choice: they are below 3:1 there, so the label must carry the meaning. An icon without a label, such as an icon-only button, uses `--fm-primary-text`.
 
 Derive other tints and hover shades from them with `color-mix`. The consent page repeats the ambers too. Charts, the diversification bands and merchant logos have their own colours; [`AccentColorSourceTests`](../../code/FinanceManager.Tests.Unit/Pwa/AccentColorSourceTests.cs) lists the stylesheets that may write one.
 

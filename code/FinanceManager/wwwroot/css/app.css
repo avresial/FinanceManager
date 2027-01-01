@@ -425,10 +425,10 @@ code {
 
 /* Amber (#ffb300) is the light theme's brand fill, but as text on white it reads at 1.8:1. Primary-coloured
    text, text/outlined buttons, focus rings and the active nav link use a deeper amber there (6.8:1, and at least 4.6:1 on hover greys and
-   amber tints); fills, chart lines and the dark theme keep the palette primary. prefers-color-scheme is how this app picks its theme. */
+   amber tints); fills, chart lines, icons beside a text label and the dark theme keep the palette primary. prefers-color-scheme is how this app picks its theme. */
 :root {
     --fm-primary-text: #805100;
-    /* Behind a selected item, or a round icon in that amber. Shared, because a dozen places use this same tint. */
+    /* Behind a selected item, or a round icon in the palette amber. Shared, because a dozen places use this same tint. */
     --fm-primary-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
     /* Pale amber Secondary (Cancel, Recalculate) reads at 1.4:1 on white, so its text/outlined buttons are
        neutral; the dark theme matches so the same action looks the same in both. */
@@ -486,7 +486,6 @@ code {
 :root .mud-primary-text,
 .mud-button-text-primary,
 .mud-button-outlined-primary,
-.mud-avatar-outlined-primary,
 .mud-nav-link[aria-current]:not(.mud-nav-link-disabled) {
     color: var(--fm-primary-text) !important;
 }

@@ -13,7 +13,7 @@
     height: 48px;
     border-radius: 50%;
     background: var(--fm-primary-tint);
-    color: var(--fm-primary-text);
+    color: var(--mud-palette-primary);
 }
 
 .fm-tx-state h2 {

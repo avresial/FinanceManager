@@ -85,7 +85,7 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    color: var(--fm-primary-text);
+    color: var(--mud-palette-primary);
     background: var(--fm-primary-tint);
 }
 
