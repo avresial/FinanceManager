@@ -1,0 +1,95 @@
+@using FinanceManager.Components.Features.Transactions.Shared.Models
+@using FinanceManager.Components.Shared.Helpers
+@using FinanceManager.Contracts.Dashboard
+
+<div class="fm-value-head" data-testid="transaction-values-header">
+    <div class="fm-value-sum">
+        <strong data-testid="transaction-values-total">@(Shown.Total is decimal total ? MoneyFormatter.Format(total, Model.Values.Currency) : "No value yet")</strong>
+        <span data-testid="transaction-values-status">
+            @if (_day is not null)
+            {
+                @DayName(Shown)
+                @if (Shown.IsPartial)
+                {
+                    <text> · @LeftOutOn(Shown)</text>
+                }
+                else if (Gain(Shown) is decimal dayGain)
+                {
+                    <text> · <span class="@SignClass(dayGain)">@ChangeText(dayGain, Shown.Capital)</span></text>
+                }
+            }
+            else if (LeftOut is string leftOut)
+            {
+                <span class="mud-warning-text">@leftOut</span>
+            }
+            else if (Gain(Shown) is decimal gain)
+            {
+                <span class="@SignClass(gain)">@ChangeText(gain, Shown.Capital)</span>
+                <small>vs. capital</small>
+            }
+            else if (Shown.Total - Model.Values.Opening?.Total is decimal change)
+            {
+                <span class="@(Model.OnlyKind is null ? null : SignClass(change))">@ChangeText(change, Model.Values.Opening!.Total)</span>
+                <small>in range</small>
+            }
+        </span>
+    </div>
+    @if (Model.Values.ConvertedCurrencies.Count > 0)
+    {
+        <p class="fm-value-note" data-testid="transaction-values-converted">@string.Join(", ", Model.Values.ConvertedCurrencies) converted to @Model.Values.Currency</p>
+    }
+    <div class="fm-value-parts @(IsLong ? "fm-value-parts--long" : null)">
+        @if (Model.HasCapital)
+        {
+            <div><span><i class="fm-value-key-line" style="color:@TransactionValueChartModel.CapitalColor"></i>Capital</span><b>@Amount(Shown.Capital)</b></div>
+            @if (Model.HasBenchmark)
+            {
+                <div><span><i class="fm-value-key-line fm-value-key-line--dashed" style="color:@TransactionValueChartModel.BenchmarkColor"></i>@Model.Values.BenchmarkName</span><b>@Amount(Shown.Benchmark)</b></div>
+            }
+            else if (Model.Values.BenchmarkName is string name)
+            {
+                <div data-testid="transaction-values-benchmark-unavailable"><span>@name</span><b class="fm-value-unknown">@(Model.Values.BenchmarkUnavailable ?? "Unavailable")</b></div>
+            }
+        }
+        else if (Model.Parts.Count > 1)
+        {
+            @foreach (var part in Model.Parts)
+            {
+                var amount = part.On(Shown);
+                <div data-part="@part.Name">
+                    <span><i class="fm-value-key @(amount is null ? "fm-value-key--unknown" : part.IsOwed ? "fm-value-key--owed" : null)" style="--fm-value-key:@part.Color"></i>@part.Name</span>
+                    <b class="@(amount is null ? "fm-value-unknown" : null)">@(amount is decimal known ? MoneyFormatter.FormatNumber(known) : MissingReason(part))</b>
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@* A slider, so arrow keys move along the days and a screen reader says each day it lands on. Following the pointer does not change
+   what it says, or it would never stop talking. *@
+<div class="fm-value-chart" @ref="_element" role="slider" tabindex="0" aria-orientation="horizontal" aria-label="Value over time, by day"
+     aria-valuemin="1" aria-valuemax="@Model.Days" aria-valuenow="@(SpokenDay + 1)" aria-valuetext="@Spoken" data-testid="transaction-values-chart">
+    <div class="fm-value-area">
+        <TransactionValuePlot Model="Model" />
+        @if (_day is int day)
+        {
+            <div class="fm-value-day" style="left:@(TransactionValueChartModel.Number(Model.LeftPercent(day)))%" data-testid="transaction-values-day">
+                @if (Shown.Total is decimal height)
+                {
+                    <i style="top:@(TransactionValueChartModel.Number(Model.TopPercent(height)))%;background:@(Model.OnlyKind is null ? "var(--mud-palette-text-primary)" : Model.Parts.FirstOrDefault()?.Color)"></i>
+                }
+            </div>
+        }
+    </div>
+    <div class="fm-value-dates" aria-hidden="true">
+        @foreach (var date in Model.Dates)
+        {
+            if (_day is int chosen && Math.Abs(date.Percent - Model.LeftPercent(chosen)) < (IsMobile ? 16 : 7)) continue;
+            <span @key="date.Percent" style="left:@(TransactionValueChartModel.Number(date.Percent))%">@date.Text</span>
+        }
+        @if (_day is int named)
+        {
+            <b style="left:clamp(28px, @(TransactionValueChartModel.Number(Model.LeftPercent(named)))%, 100% - 28px)">@DateFormatter.FormatDayMonth(Shown.Date)</b>
+        }
+    </div>
+</div>

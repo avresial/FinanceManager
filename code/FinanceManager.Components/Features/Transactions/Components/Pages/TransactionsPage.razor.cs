@@ -11,6 +11,7 @@ using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Helpers;
 using FinanceManager.Components.Shared.Models;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Contracts.Dashboard;
 using FinanceManager.Contracts.Transactions.Bonds;
 using FinanceManager.Contracts.Transactions.Investments;
 using FinanceManager.Domain.Dashboard.Dtos;
@@ -71,7 +72,8 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private bool _isStale;
     // The kinds filter the rows (or empty state) on screen were loaded with; null until the first page has landed.
     private IReadOnlyList<TransactionKind>? _listedKinds;
-    private TransactionKind _holdingsKind = TransactionKind.Bond;
+    // The types the chart holds; null until it has loaded.
+    private IReadOnlyList<TransactionKindDto>? _heldKinds;
     private bool _showSkeleton;
     // The first page's fresh request is still running; until it lands the cursor may be a painted snapshot's.
     private bool _isRefreshing;
@@ -96,16 +98,27 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
 
     private bool ShowsCashBalance => _filter.Kinds.Count == 0 || _filter.Kinds.Contains(TransactionKind.Cash);
 
-    // Without cash the section shows the value of what is filtered to. Dividends come from investments, so they show those.
-    private IReadOnlyList<TransactionKind> HoldingsKinds =>
-    [
-        .. _filter.Kinds.Select(kind => kind == TransactionKind.Bond ? TransactionKind.Bond : TransactionKind.Investment).Distinct().Order()
-    ];
-
-    private TransactionKind HoldingsKind => HoldingsKinds.Contains(_holdingsKind) ? _holdingsKind : HoldingsKinds[0];
-
-    private string BalanceCaption => ShowsCashBalance ? "Cash balance"
-        : HoldingsKind == TransactionKind.Bond ? "Bonds value" : "Investments value";
+    // Names what the chart shows: the types that are both selected and held. Dividends come from investments, so they show those.
+    private string ChartCaption
+    {
+        get
+        {
+            TransactionKindDto[] selected = _filter.Kinds.Count == 0
+                ? [TransactionKindDto.Cash, TransactionKindDto.Bond, TransactionKindDto.Investment]
+                : [.. _filter.Kinds.Select(kind => kind == TransactionKind.Dividend ? TransactionKindDto.Investment : (TransactionKindDto)kind).Distinct().Order()];
+            TransactionKindDto[] shown = [.. selected.Where(kind => _heldKinds?.Contains(kind) == true)];
+            return (shown.Length > 0 ? shown : selected) switch
+            {
+                [TransactionKindDto.Cash] => "Cash balance",
+                [TransactionKindDto.Bond] => "Bonds value",
+                [TransactionKindDto.Investment] => "Investments value",
+                _ when selected.Length == 3 => "Total value",
+                [TransactionKindDto.Cash, TransactionKindDto.Bond] => "Cash and bonds",
+                [TransactionKindDto.Cash, _] => "Cash and investments",
+                _ => "Bonds and investments",
+            };
+        }
+    }
 
     // The chart follows the kinds and currencies only: a balance of some of the transactions would not be a balance.
     private bool ChartIgnoresFilters =>

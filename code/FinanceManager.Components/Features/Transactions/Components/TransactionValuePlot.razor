@@ -1,0 +1,54 @@
+@using FinanceManager.Components.Features.Transactions.Shared.Models
+
+@* The part of the chart that does not follow the chosen day. It is drawn again only for new values, so moving along the days stays cheap. *@
+<div class="fm-value-plot" aria-hidden="true">
+    <div class="fm-value-drawing">
+        <svg viewBox="0 0 @Model.Days @TransactionValueChartModel.Height" preserveAspectRatio="none">
+            @foreach (var (color, path) in Model.Bands)
+            {
+                <path d="@path" style="fill:@color" class="@(Model.OnlyKind is null ? "fm-value-band" : "fm-value-band fm-value-band--soft")" />
+            }
+        </svg>
+        @if (Model.OwedClip is string clip)
+        {
+            <div class="fm-value-owed" style="clip-path:@clip" data-testid="transaction-values-owed"></div>
+        }
+        @foreach (var amount in Model.Amounts)
+        {
+            <i style="top:@(TransactionValueChartModel.Number(amount.Percent))%"></i>
+        }
+        @if (Model.ZeroPercent is double zero)
+        {
+            <i class="fm-value-zero" style="top:@(TransactionValueChartModel.Number(zero))%"></i>
+        }
+        <svg viewBox="0 0 @Model.Days @TransactionValueChartModel.Height" preserveAspectRatio="none" class="fm-value-lines">
+            @if (Model.CapitalLine is string capital)
+            {
+                <path d="@capital" style="stroke:@TransactionValueChartModel.CapitalColor" data-testid="transaction-values-capital" />
+            }
+            @if (Model.BenchmarkLine is string benchmark)
+            {
+                <path d="@benchmark" style="stroke:@TransactionValueChartModel.BenchmarkColor;stroke-dasharray:4" data-testid="transaction-values-benchmark" />
+            }
+            @if (Model.OnlyKind is null)
+            {
+                <path d="@Model.TotalLine" class="fm-value-total-outline" />
+            }
+            <path d="@Model.TotalLine" style="stroke:@(Model.OnlyKind is not null && Model.Parts.Count > 0 ? Model.Parts[0].Color : "var(--mud-palette-text-primary)")" data-testid="transaction-values-total-line" />
+        </svg>
+    </div>
+    @foreach (var amount in Model.Amounts)
+    {
+        <span style="top:@(TransactionValueChartModel.Number(amount.Percent))%">@amount.Text</span>
+    }
+</div>
+
+@code {
+    private TransactionValueChartModel? _drawn;
+
+    [Parameter, EditorRequired] public TransactionValueChartModel Model { get; set; } = default!;
+
+    protected override bool ShouldRender() => !ReferenceEquals(_drawn, Model);
+
+    protected override void OnAfterRender(bool firstRender) => _drawn = Model;
+}

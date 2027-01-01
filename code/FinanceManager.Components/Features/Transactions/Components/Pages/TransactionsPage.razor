@@ -20,30 +20,14 @@
 
     @if (_userId is int userId)
     {
-        <section class="fm-tx-balance @(!ShowsCashBalance && HoldingsKinds.Count > 1 ? "fm-tx-balance--with-kinds" : null)" aria-label="Balance and date range">
-            <DateRangeSelector Ranges="TransactionLogToolbar.Ranges" Caption="@BalanceCaption" Start="_rangeStart" End="_rangeEnd" MonthStart="_monthStart" IsMobile="_isMobile"
+        <section class="fm-tx-balance" aria-label="Value and date range">
+            <DateRangeSelector Ranges="TransactionLogToolbar.Ranges" Caption="@ChartCaption" Start="_rangeStart" End="_rangeEnd" MonthStart="_monthStart" IsMobile="_isMobile"
                                ShowsAllTransactions="ChartIgnoresFilters" SelectedRange="@_selectedRange" SelectedRangeChanged="OnRangeChanged"
                                CustomDateRange="@_customRange" CustomDateRangeChanged="OnCustomRangeChanged"
                                TransactionDays="_transactionDays" IsFiltered="HasActiveFilters" PickerOpened="LoadTransactionDaysAsync" />
-            @if (ShowsCashBalance)
-            {
-                <TransactionCashBalanceHero UserId="userId" Start="_rangeStart" End="_rangeEnd" Currencies="_filter.Currencies" IsMobile="_isMobile" />
-            }
-            else
-            {
-                @if (HoldingsKinds.Count > 1)
-                {
-                    <div class="fm-tx-holdings-kinds" role="group" aria-label="Value shown">
-                        @foreach (var kind in HoldingsKinds)
-                        {
-                            <MudButton Class="fm-tx-holdings-kind" aria-pressed="@(kind == HoldingsKind ? "true" : "false")"
-                                       OnClick="@(() => _holdingsKind = kind)">@(kind == TransactionKind.Bond ? "Bonds" : "Investments")</MudButton>
-                        }
-                    </div>
-                }
-                <TransactionHoldingsValueHero UserId="userId" Kind="HoldingsKind" Start="_rangeStart" End="_rangeEnd"
-                                              Currencies="_filter.Currencies" IsMobile="_isMobile" />
-            }
+            <TransactionValueHero UserId="userId" Kinds="_filter.Kinds" Currencies="_filter.Currencies" Start="_rangeStart" End="_rangeEnd"
+                                  Preset="@(_selectedRange == DateRangeHelper.CustomRangeKey ? null : _selectedRange)" IsMobile="_isMobile" HideWhenEmpty="_ownerHasNoTransactions"
+                                  HeldKindsChanged="@(kinds => _heldKinds = kinds)" />
         </section>
     }
 

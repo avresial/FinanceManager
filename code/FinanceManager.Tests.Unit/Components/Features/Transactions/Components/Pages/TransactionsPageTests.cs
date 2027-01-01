@@ -63,46 +63,42 @@ public sealed class TransactionsPageTests
     private static readonly DateTime _oct13 = new(2026, 10, 13, 8, 0, 0, DateTimeKind.Utc);
 
     [Theory]
-    [InlineData(new[] { TransactionKind.Dividend }, TransactionKind.Investment)]
-    [InlineData(new[] { TransactionKind.Investment, TransactionKind.Dividend }, TransactionKind.Investment)]
-    [InlineData(new[] { TransactionKind.Bond, TransactionKind.Dividend }, TransactionKind.Bond)]
-    [InlineData(new[] { TransactionKind.Investment, TransactionKind.Bond }, TransactionKind.Bond)]
-    public async Task KindsWithoutCash_AlwaysShowAValueHero(TransactionKind[] kinds, TransactionKind expected)
+    [InlineData(new TransactionKind[0], "Total value")]
+    [InlineData(new[] { TransactionKind.Cash }, "Cash balance")]
+    [InlineData(new[] { TransactionKind.Bond }, "Bonds value")]
+    [InlineData(new[] { TransactionKind.Dividend }, "Investments value")]
+    [InlineData(new[] { TransactionKind.Investment, TransactionKind.Dividend }, "Investments value")]
+    [InlineData(new[] { TransactionKind.Cash, TransactionKind.Bond }, "Cash and bonds")]
+    [InlineData(new[] { TransactionKind.Dividend, TransactionKind.Cash }, "Cash and investments")]
+    [InlineData(new[] { TransactionKind.Investment, TransactionKind.Bond }, "Bonds and investments")]
+    [InlineData(new[] { TransactionKind.Cash, TransactionKind.Bond, TransactionKind.Dividend }, "Total value")]
+    public async Task ChartAndItsTitle_FollowTheSelectedKinds(TransactionKind[] kinds, string title)
     {
-        var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        var handler = new PageHandler((_, _) => Respond(Page([], null)))
+        {
+            DailyValues = Values(TransactionKindDto.Cash, TransactionKindDto.Bond, TransactionKindDto.Investment),
+        };
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
 
         await cut.InvokeAsync(() => cut.FindComponent<TransactionLogToolbar>().Instance.FilterChanged.InvokeAsync(new(kinds, [])));
 
-        cut.WaitForAssertion(() => Assert.Equal(expected, cut.FindComponent<TransactionHoldingsValueHero>().Instance.Kind));
-        var toggles = cut.FindAll("[aria-label='Value shown'] button");
-        Assert.Equal(expected == TransactionKind.Bond ? 2 : 0, toggles.Count);
-        // The chart gives the switch its room, so the section is as tall as without it.
-        Assert.Equal(toggles.Count > 0, cut.Find(".fm-tx-balance").ClassList.Contains("fm-tx-balance--with-kinds"));
-        if (toggles.Count == 0) return;
-
-        toggles[1].Click();
-        Assert.Equal(TransactionKind.Investment, cut.FindComponent<TransactionHoldingsValueHero>().Instance.Kind);
+        cut.WaitForAssertion(() => Assert.Equal(title, cut.Find(".fm-range-header h2").TextContent));
+        Assert.Equal(kinds, Assert.Single(cut.FindComponents<TransactionValueHero>()).Instance.Kinds);
     }
 
     [Fact]
-    public async Task BondsOnly_SwapsTheCashBalanceHeroForTheBondValueHero()
+    public async Task OwnerWithOnlyCash_SeesACashBalance()
     {
-        var handler = new PageHandler((_, _) => Respond(Page([], null)));
+        var handler = new PageHandler((_, _) => Respond(Page([], null))) { DailyValues = Values(TransactionKindDto.Cash) };
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<FinanceManager.Components.Features.Transactions.Components.TransactionCashBalanceHero>()));
-        Assert.Empty(cut.FindComponents<FinanceManager.Components.Features.Transactions.Components.TransactionHoldingsValueHero>());
-        cut.FindAll("button").Single(button => button.TextContent.Trim() == "Bonds").Click();
-        cut.WaitForAssertion(() =>
-        {
-            Assert.Empty(cut.FindComponents<FinanceManager.Components.Features.Transactions.Components.TransactionCashBalanceHero>());
-            Assert.Equal(TransactionKind.Bond,
-                Assert.Single(cut.FindComponents<FinanceManager.Components.Features.Transactions.Components.TransactionHoldingsValueHero>()).Instance.Kind);
-        });
+        cut.WaitForAssertion(() => Assert.Equal("Cash balance", cut.Find(".fm-range-header h2").TextContent));
     }
+
+    private static TransactionDailyValuesDto Values(params TransactionKindDto[] held) =>
+        new("PLN", [], [.. held], new(_oct13, 1m, 0m, 1m, 1m), [new(_oct14, 1m, 0m, 1m, 1m), new(_oct15, 2m, 0m, 1m, 1m)]);
 
     [Fact]
     public async Task Rows_RenderEachEntryWithItsAccountPageRow()
@@ -156,7 +152,7 @@ public sealed class TransactionsPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(217, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount));
-        Assert.Equal("Cash balance", cut.Find(".fm-range-header h2").TextContent);
+        Assert.Equal("Total value", cut.Find(".fm-range-header h2").TextContent);
         Assert.Empty(cut.FindAll("[data-testid='balance-all-transactions']"));
 
         handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", -5m, 1)];
@@ -2668,6 +2664,7 @@ public sealed class TransactionsPageTests
 
         public List<TransactionRangeChangeDto> RangeChange { get; set; } = [];
         public TransactionCashBalanceDto CashBalance { get; set; } = new([], []);
+        public TransactionDailyValuesDto DailyValues { get; set; } = new("PLN", [], [], null, []);
 
         public IReadOnlyList<Uri> RangeChangeRequests
         {
@@ -2747,8 +2744,8 @@ public sealed class TransactionsPageTests
                 }
                 if (request.RequestUri.AbsolutePath.Contains("/CashBalance/", StringComparison.Ordinal))
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(CashBalance) });
-                if (request.RequestUri.AbsolutePath.Contains("/HoldingsValueByCurrency/", StringComparison.Ordinal))
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new TransactionHoldingsValueDto([], [], null)) });
+                if (request.RequestUri.AbsolutePath.Contains("/DailyValues/", StringComparison.Ordinal))
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(DailyValues) });
                 if (request.RequestUri.AbsolutePath.Contains("/TopMovers/", StringComparison.Ordinal))
                 {
                     _topMoversRequests.Add(request.RequestUri);
