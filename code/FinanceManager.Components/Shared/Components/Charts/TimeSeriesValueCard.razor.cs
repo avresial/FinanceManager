@@ -234,7 +234,6 @@ public partial class TimeSeriesValueCard
         axis.Min = scale.Min;
         axis.Max = scale.Max;
         axis.TickAmount = scale.TickAmount;
-        axis.ForceNiceScale = false;
 
         if (axis.Labels is YAxisLabels labels)
             labels.Formatter = ChartHelper.GetYAxisTickFormatter(scale.Min, scale.Max, scale.TickAmount);
@@ -300,8 +299,7 @@ public partial class TimeSeriesValueCard
                 // so gridlines/labels must read on both a light and a dark card surface.
                 BorderColor = "rgba(128,128,128,0.18)",
                 StrokeDashArray = 0,
-                // Left = 6 keeps a series that starts on a tick off the tick label.
-                Padding = new Padding { Left = 6, Right = 8, Top = -16, Bottom = 0 },
+                Padding = ChartHelper.EdgeToEdgePadding(),
                 Xaxis = new GridXAxis { Lines = new Lines { Show = false } },
                 Yaxis = new GridYAxis { Lines = new Lines { Show = true } },
             },
@@ -324,25 +322,8 @@ public partial class TimeSeriesValueCard
                     DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM 'yy", Day = "dd MMM" },
                 },
             },
-            Yaxis =
-            [
-                new YAxis
-                {
-                    // Min / Max / TickAmount are set per-series in ApplyYScale.
-                    // Labels sit in a reserved left gutter (not floating over the plot), so
-                    // the series line and fill never run through them. The grid's right
-                    // padding keeps the line off the card's right edge. #936
-                    AxisBorder = new AxisBorder { Show = false },
-                    AxisTicks = new AxisTicks { Show = false },
-                    Labels = new YAxisLabels
-                    {
-                        OffsetX = 0,
-                        Style = new AxisLabelStyle { Colors = "rgba(130,130,130,0.95)", FontSize = "12px" },
-                        // compact currency ticks: 2.5k / 7.5k / 10k / 13k
-                        Formatter = ChartHelper.CompactCurrencyTickFormatter,
-                    },
-                },
-            ],
+            // Min / Max / TickAmount and the label format are set per-series in ApplyYScale.
+            Yaxis = [ChartHelper.CreateInsideYAxis()],
             Tooltip = new Tooltip
             {
                 Enabled = true,

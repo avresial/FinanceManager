@@ -112,7 +112,8 @@
 
 @media (max-width: 599px) {
     .fm-txlog-scope {
-        padding: 6px 13px 20px;
+        --fm-tx-bleed: 13px;
+        padding: 6px var(--fm-tx-bleed) 20px;
     }
 
     .fm-tx-balance {

@@ -1,12 +1,11 @@
-// Keeps the x-axis labels of the dashboard time-series cards (TimeSeriesValueCard) inside the card.
-//
-// A datetime tick can land on the plot edge and its centred label is then clipped by the
-// card. ApexCharts has no option for this, so labels are nudged inwards on the rendered SVG
-// until they fit. A MutationObserver re-applies it after every (re)render, resize or update.
+// Finishes the axis labels of edge-to-edge line charts (.fm-line-chart) on the rendered SVG; ApexCharts has no option for either:
+// - A datetime tick can land on the plot edge and its centred label is then clipped, so labels are nudged inwards until they fit.
+// - The amounts inside the plot are drawn before the line, so they are moved above it to stay readable.
+// A MutationObserver re-applies it after every (re)render, resize or update.
 (function () {
     'use strict';
 
-    var SELECTOR = '.fm-tsvc-card svg.apexcharts-svg';
+    var SELECTOR = '.fm-line-chart svg.apexcharts-svg';
     var EDGE_PADDING_PX = 4;
     var scheduled = false;
 
@@ -40,10 +39,17 @@
         });
     }
 
+    function raiseYAxisLabels(svg) {
+        var axis = svg.querySelector(':scope > .apexcharts-yaxis');
+        // Only when it is not last yet: moving it is a mutation, which schedules another pass.
+        if (axis && axis !== svg.lastElementChild) svg.appendChild(axis);
+    }
+
     function apply() {
         scheduled = false;
         document.querySelectorAll(SELECTOR).forEach(function (svg) {
             insetXAxisLabels(svg);
+            raiseYAxisLabels(svg);
         });
     }
 

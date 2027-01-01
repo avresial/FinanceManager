@@ -57,12 +57,13 @@ public class TimeSeriesValueCardTests
     }
 
     [Fact]
-    public async Task YAxis_ReservesALeftGutterAndInsetsTheRightEdge()
+    public async Task Chart_RunsToBothEdgesWithTheAmountsInside()
     {
         var options = await RenderedOptionsAsync(Points(-21400, -21600, -22000), "250px");
 
-        Assert.NotEqual(true, options.Yaxis!.Single().Floating);
-        Assert.True(options.Grid!.Padding!.Right > 0);
+        Assert.True(options.Yaxis!.Single().Floating);
+        Assert.Equal(0, options.Grid!.Padding!.Left);
+        Assert.Equal(2, options.Grid.Padding.Right);
     }
 
     [Fact]

@@ -463,6 +463,20 @@ code {
     fill: var(--mud-palette-text-secondary);
 }
 
+/* Line charts that run to their container's edges draw the amounts inside the plot. --fm-line-chart-inset lines the
+   labels up with the text around the chart; the outline keeps an amount readable where the line passes behind it. */
+.fm-line-chart .apexcharts-yaxis-texts-g {
+    transform: translateX(var(--fm-line-chart-inset, 0px));
+    pointer-events: none;
+}
+
+.fm-line-chart .apexcharts-yaxis-label {
+    paint-order: stroke;
+    stroke: var(--fm-line-chart-surface, var(--mud-palette-surface));
+    stroke-width: 3px;
+    stroke-linejoin: round;
+}
+
 /* MudStepper paints the active step number in fixed white, ignoring PrimaryContrastText (1.8:1 on amber). */
 .mud-stepper .mud-stepper-nav .mud-step .mud-step-label .mud-step-label-icon.mud-primary {
     color: var(--mud-palette-primary-text);

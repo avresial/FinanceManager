@@ -3,7 +3,7 @@
 @using FinanceManager.Contracts.Dashboard
 
 @* Fills the room its section leaves, which is there before the chart script draws, so the page does not jump. *@
-<div class="fm-balance-chart" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
+<div class="fm-balance-chart fm-line-chart" role="img" aria-label="Cash closing balance over time in @Currency" data-testid="transaction-cash-balance-chart">
     <ApexChart @ref="_chart" TItem="CashBalancePointDto" Options="_options" Height="@("100%")">
         <ApexPointSeries TItem="CashBalancePointDto" Items="Series" Name="Cash balance" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Balance)" />
@@ -35,7 +35,7 @@
             // ApexCharts applies the opacity twice, so this draws at about 0.12.
             Gradient = new FillGradient { Type = GradientType.Vertical, ShadeIntensity = 0, OpacityFrom = 0.35, OpacityTo = 0.35, Stops = [0, 100] },
         },
-        Grid = new Grid { BorderColor = "var(--mud-palette-divider)", Padding = new Padding { Top = -16 } },
+        Grid = new Grid { BorderColor = "var(--mud-palette-divider)", Padding = ChartHelper.EdgeToEdgePadding() },
         Xaxis = new XAxis
         {
             Type = XAxisType.Datetime,
@@ -48,7 +48,7 @@
                 DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM", Day = "dd MMM" },
             },
         },
-        Yaxis = [new YAxis { ForceNiceScale = false, Labels = new YAxisLabels() }],
+        Yaxis = [ChartHelper.CreateInsideYAxis()],
         Tooltip = new Tooltip { Shared = true, Intersect = false, X = new TooltipX { Format = "dd MMM yyyy" } },
     };
 
@@ -65,20 +65,9 @@
         _options.Tooltip!.Y = new TooltipY { Formatter = ChartHelper.GetCurrencyFormatter(Currency) };
         _options.Tooltip.Theme = IsDarkMode ? Mode.Dark : Mode.Light;
         _options.Chart.ForeColor = IsDarkMode ? "#bdbdbd" : "#616161";
-        var accent = BalanceChartColors.Accent(IsDarkMode);
-        _options.Colors = [accent];
-        _options.Markers = new Markers
-        {
-            Size = 0,
-            Discrete = [new MarkersDiscrete
-            {
-                SeriesIndex = 0,
-                DataPointIndex = Series.Count - 1,
-                Size = 3,
-                FillColor = accent,
-                StrokeColor = "var(--mud-palette-background)"
-            }]
-        };
+        _options.Colors = [BalanceChartColors.Accent(IsDarkMode)];
+        // A single point has no line to draw, so it needs a marker to show at all.
+        _options.Markers = new Markers { Size = Series.Count == 1 ? 5 : 0 };
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

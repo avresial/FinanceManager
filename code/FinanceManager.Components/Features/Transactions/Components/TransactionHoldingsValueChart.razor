@@ -4,7 +4,7 @@
 @using FinanceManager.Contracts.Dashboard
 
 @* Fills the room its section leaves, which is there before the chart script draws, so the page does not jump. *@
-<div class="fm-balance-chart" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
+<div class="fm-balance-chart fm-line-chart" role="img" aria-label="@AriaLabel" data-testid="transaction-holdings-value-chart">
     <ApexChart @key="_seriesKey" @ref="_chart" TItem="HoldingsValuePointDto" Options="_options" Height="@("100%")" OnMounted="ChartMountedAsync">
         <ApexPointSeries TItem="HoldingsValuePointDto" Items="Series" Name="Value" SeriesType="SeriesType.Area"
                          XValue="@(point => point.Date)" YValue="@(point => point.Value)" />
@@ -54,7 +54,7 @@
         DataLabels = new DataLabels { Enabled = false },
         Stroke = new Stroke { Curve = Curve.Stepline, Width = 2 },
         Legend = new Legend { Position = LegendPosition.Bottom, HorizontalAlign = ApexCharts.Align.Center },
-        Grid = new Grid { BorderColor = "var(--mud-palette-divider)", Padding = new Padding { Top = -16 } },
+        Grid = new Grid { BorderColor = "var(--mud-palette-divider)", Padding = ChartHelper.EdgeToEdgePadding() },
         Xaxis = new XAxis
         {
             Type = XAxisType.Datetime,
@@ -67,7 +67,7 @@
                 DatetimeFormatter = new DatetimeFormatter { Year = "yyyy", Month = "MMM", Day = "dd MMM" },
             },
         },
-        Yaxis = [new YAxis { ForceNiceScale = false, Labels = new YAxisLabels() }],
+        Yaxis = [ChartHelper.CreateInsideYAxis()],
         Tooltip = new Tooltip { Shared = true, Intersect = false, X = new TooltipX { Format = "dd MMM yyyy" } },
     };
 
