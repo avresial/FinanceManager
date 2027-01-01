@@ -9,7 +9,7 @@
 
         @foreach (var (title, items) in Area.Groups)
         {
-            <div @key="title" role="group" aria-label="@title">
+            <div @key="title" role="group" aria-label="@title" class="@(items.All(item => item.IsPending) ? "invisible" : null)">
                 @if (DrawerIsOpen)
                 {
                     <div class="fm-nav-heading" aria-hidden="true">@title</div>

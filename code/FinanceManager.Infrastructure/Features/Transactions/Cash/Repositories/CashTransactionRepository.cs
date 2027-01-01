@@ -239,6 +239,15 @@ public class CashTransactionRepository(AppDbContext context) : ICashTransactionR
         return new OwnerLedgerRange(opening, points);
     }
 
+    public async Task<IReadOnlyList<OwnerDailyChange>> GetDailyChanges(int userId, DateTime asOf, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        var asOfUtc = OwnerLedgerTimestamps.ToUtc(asOf);
+        return await OwnerEntries(userId).Where(e => e.PostingDate <= asOfUtc)
+            .GroupBy(e => new { e.CurrencyId, e.PostingDate.Date })
+            .Select(g => new OwnerDailyChange(g.Key.CurrencyId, g.Key.Date, g.Sum(e => e.ValueChange))).ToListAsync(ct);
+    }
+
     public Task<IReadOnlyDictionary<long, OwnerRunningTotal>> GetBalancesAfter(int userId, IReadOnlyCollection<long> entryIds, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

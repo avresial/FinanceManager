@@ -47,6 +47,15 @@ internal sealed class InMemoryOwnerLedger : ICashTransactionReader, IBondTransac
         return Task.FromResult(Positions(_rows.Where(r => r.PostingDate <= asOf)));
     }
 
+    public Task<IReadOnlyList<OwnerDailyChange>> GetDailyChanges(int userId, DateTime asOf, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfZero(userId);
+        // Newest day first: the reader promises no order.
+        IReadOnlyList<OwnerDailyChange> changes = [.. _rows.Where(r => r.PostingDate <= asOf).GroupBy(r => (r.PartitionId, r.PostingDate.Date))
+            .Select(g => new OwnerDailyChange(g.Key.PartitionId, g.Key.Date, g.Sum(r => r.ValueChange))).OrderByDescending(c => c.Day)];
+        return Task.FromResult(changes);
+    }
+
     public Task<OwnerLedgerRange> GetValueRange(int userId, DateTime start, DateTime end, CancellationToken ct = default)
     {
         ArgumentOutOfRangeException.ThrowIfZero(userId);

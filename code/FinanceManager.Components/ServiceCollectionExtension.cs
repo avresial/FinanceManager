@@ -52,6 +52,7 @@ public static class ServiceCollectionExtension
                 .AddScoped<AssetsHttpClient>()
                 .AddScoped<LiabilitiesHttpClient>()
                 .AddScoped<UnconvertedCurrenciesHttpClient>()
+                .AddScoped<WealthHistoryHttpClient>()
                 .AddScoped<UserHttpClient>()
                 .AddScoped<GiftCodeHttpClient>()
                 .AddScoped<PasswordResetHttpClient>()

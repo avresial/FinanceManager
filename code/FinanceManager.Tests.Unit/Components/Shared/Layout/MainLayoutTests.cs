@@ -1,14 +1,21 @@
 using Blazored.LocalStorage;
 using Bunit;
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
+using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
+using FinanceManager.Domain.MoneyFlow.Entities;
+using FinanceManager.Tests.Unit.Components.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using MudBlazor;
 using MudBlazor.Extensions;
 using MudBlazor.Services;
+using System.Net;
+using System.Net.Http.Json;
 
 namespace FinanceManager.Tests.Unit.Components.Shared.Layout;
 
@@ -19,6 +26,8 @@ public class MainLayoutTests
     private const string _more = "[data-testid='nav-more']";
     private readonly Mock<ILocalStorageService> _storage = new();
     private readonly Mock<ILoginService> _login = new();
+    private readonly JsonSnapshotService _snapshots = new();
+    private readonly WealthApi _wealth = new();
     private Func<Breakpoint, Task> _resize = _ => Task.CompletedTask;
 
     [Fact]
@@ -173,6 +182,144 @@ public class MainLayoutTests
         Assert.Equal(["deleted", "signed out"], steps);
     }
 
+    [Fact]
+    public async Task FirstVisit_KeepsThePlacesFree_ThenShowsTheAnswer_AndRemembersIt()
+    {
+        SignIn(1);
+        var answer = _wealth.Hold();
+        await using (var context = CreateContext(Breakpoint.Lg))
+        {
+            var cut = context.Render<MainLayout>();
+            Assert.Equal("Wealth", Assert.Single(cut.FindAll(".invisible")).GetAttribute("aria-label"));
+
+            answer.SetResult(new WealthHistory(true, false));
+            cut.WaitForAssertion(() => Assert.Equal(["Assets"], WealthLinks(cut)));
+            Assert.Empty(cut.FindAll(".invisible"));
+        }
+
+        // The next visit shows it at once, while the check is still running.
+        _wealth.Hold();
+        await using var later = CreateContext(Breakpoint.Lg);
+        var second = later.Render<MainLayout>();
+        Assert.Equal(["Assets"], WealthLinks(second));
+        Assert.Empty(second.FindAll(".invisible"));
+    }
+
+    [Fact]
+    public async Task AnotherUserInTheSameBrowser_NeverGetsTheRememberedAnswer()
+    {
+        SignIn(1);
+        _wealth.Answer = new(true, true);
+        await using (var context = CreateContext(Breakpoint.Lg))
+        {
+            var cut = context.Render<MainLayout>();
+            cut.WaitForAssertion(() => Assert.Equal(["Assets", "Liabilities"], WealthLinks(cut)));
+        }
+
+        SignIn(2);
+        var answer = _wealth.Hold();
+        await using var other = CreateContext(Breakpoint.Lg);
+        var second = other.Render<MainLayout>();
+        Assert.Single(second.FindAll(".invisible"));
+
+        answer.SetResult(new WealthHistory(false, false));
+        second.WaitForAssertion(() => Assert.Empty(WealthLinks(second)));
+        Assert.Equal([1, 2], _wealth.AskedFor);
+    }
+
+    [Fact]
+    public async Task FailedCheck_KeepsTheRememberedLinks()
+    {
+        SignIn(1);
+        await _snapshots.SetAsync("wealth-links:v1:1", new FinanceManager.Components.Shared.Models.WealthHistorySnapshot { UserId = 1, HasHadLiabilities = true });
+        _wealth.Answer = null;
+        await using var context = CreateContext(Breakpoint.Lg);
+
+        var cut = context.Render<MainLayout>();
+
+        cut.WaitForAssertion(() => Assert.Equal([1], _wealth.AskedFor));
+        Assert.Equal(["Liabilities"], WealthLinks(cut));
+    }
+
+    [Fact]
+    public async Task FailedCheck_WithNothingRemembered_ShowsBothLinks_AndRemembersNothing()
+    {
+        SignIn(1);
+        _wealth.Answer = null;
+        await using var context = CreateContext(Breakpoint.Lg);
+
+        var cut = context.Render<MainLayout>();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".invisible")));
+        Assert.Equal(["Assets", "Liabilities"], WealthLinks(cut));
+        Assert.Empty(_snapshots.Keys);
+    }
+
+    [Fact]
+    public async Task ChangedTransactions_UpdateTheLinks_AndAFailedCheckDoesNot()
+    {
+        SignIn(1);
+        _wealth.Answer = new(false, false);
+        await using var context = CreateContext(Breakpoint.Sm);
+        var changes = context.Services.GetRequiredService<TransactionDataSynchronizationService>();
+        var cut = context.Render<MainLayout>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='bottom-nav-cash-flow-forecast']")));
+
+        _wealth.Answer = new(true, true);
+        await cut.InvokeAsync(changes.NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() => Assert.Equal(["Assets", "Liabilities"], WealthLinks(cut)));
+        Assert.Single(cut.FindAll("[data-testid='bottom-nav-assets']"));
+        Assert.Empty(cut.FindAll("[data-testid='bottom-nav-cash-flow-forecast']"));
+
+        _wealth.Answer = null;
+        await cut.InvokeAsync(changes.NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() => Assert.Equal(3, _wealth.AskedFor.Count));
+        Assert.Equal(["Assets", "Liabilities"], WealthLinks(cut));
+    }
+
+    [Fact]
+    public async Task AnOlderCheckThatFinishesLast_IsIgnored()
+    {
+        SignIn(1);
+        var older = _wealth.Hold();
+        await using var context = CreateContext(Breakpoint.Lg);
+        var cut = context.Render<MainLayout>();
+
+        _wealth.Answer = new(true, true);
+        await cut.InvokeAsync(context.Services.GetRequiredService<TransactionDataSynchronizationService>().NotifyTransactionsChangedAsync);
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".invisible")));
+        await cut.InvokeAsync(() => older.SetResult(new WealthHistory(false, false)));
+
+        Assert.Equal(["Assets", "Liabilities"], WealthLinks(cut));
+    }
+
+    private void SignIn(int userId) => _login.Setup(x => x.GetLoggedUser())
+        .ReturnsAsync(new UserSession { UserId = userId, UserName = "user", Password = "", UserRole = UserRole.User, Token = "token" });
+
+    private static IEnumerable<string> WealthLinks(IRenderedComponent<MainLayout> cut) =>
+        cut.FindAll("[role='group'][aria-label='Wealth'] a").Select(link => link.TextContent.Trim());
+
+    /// <summary>Answers the check; no answer is a failed request.</summary>
+    private sealed class WealthApi : HttpMessageHandler
+    {
+        private TaskCompletionSource<WealthHistory>? _held;
+
+        public WealthHistory? Answer { get; set; } = new(true, true);
+
+        public List<int> AskedFor { get; } = [];
+
+        /// <summary>Lets the next request wait for the returned source.</summary>
+        public TaskCompletionSource<WealthHistory> Hold() => _held = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            AskedFor.Add(int.Parse(request.RequestUri!.Segments[^1]));
+            var held = Interlocked.Exchange(ref _held, null);
+            var answer = held is null ? Answer : await held.Task;
+            return answer is null ? new(HttpStatusCode.InternalServerError) : new(HttpStatusCode.OK) { Content = JsonContent.Create(answer) };
+        }
+    }
+
     private static MudDrawer Drawer(IRenderedComponent<MainLayout> cut) => cut.FindComponent<MudDrawer>().Instance;
 
     private static bool IsOpen(IRenderedComponent<MainLayout> cut) => Drawer(cut).GetState(x => x.Open);
@@ -190,6 +337,10 @@ public class MainLayoutTests
         context.Services.AddSingleton(Mock.Of<ISettingsService>());
         context.Services.AddSingleton(_storage.Object);
         context.Services.AddSingleton(new PageActivityTracker());
+        context.Services.AddSingleton<ISnapshotService>(_snapshots);
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
+        context.Services.AddSingleton(new WealthHistoryHttpClient(new HttpClient(_wealth, disposeHandler: false) { BaseAddress = new Uri("http://localhost/") }));
+        context.Services.AddSingleton<TransactionDataSynchronizationService>();
         var viewport = new Mock<IBrowserViewportService>();
         viewport.Setup(v => v.SubscribeAsync(It.IsAny<Guid>(),
                 It.IsAny<Func<BrowserViewportEventArgs, Task>>(), It.IsAny<ResizeOptions>(), true))
