@@ -63,4 +63,30 @@ public class AssetsPageSavedLayoutTests
         Assert.Equal(["return-attribution", "holdings", "investment-earnings", "assets-history"], saved.CardOrder);
         Assert.Equal([new("return-attribution", DashboardCardWidth.Third)], saved.CardWidths);
     }
+
+    // How much you invest owns the saved id of the old Investment rate card, so the returning card has its own. #1651
+    [Fact]
+    public async Task ReturningInvestmentRateCard_LeavesSavedChoicesOfHowMuchYouInvestAlone()
+    {
+        var snapshots = new JsonSnapshotService();
+        await snapshots.SetAsync("dashboard-card-visibility:assets:0", new DashboardCardVisibilitySnapshot
+        {
+            CardOrder = ["investment-rate", "fee-drag", "assets-history"],
+            CardWidths = new() { ["investment-rate"] = DashboardCardWidth.Full },
+            HiddenCardIds = ["investment-rate"],
+        });
+        await using var context = OverviewPagesInitialRangeTests.CreateContext();
+        var visibility = new DashboardCardVisibilityService(snapshots, Mock.Of<ILoginService>(), NullLogger<DashboardCardVisibilityService>.Instance);
+        context.Services.AddSingleton(visibility);
+
+        var cut = context.Render<AssetsPage>();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<Stub<InvestmentRateCard>>()), TimeSpan.FromSeconds(30));
+        Assert.Empty(cut.FindComponents<Stub<MonthlyInvestingCard>>());
+        var cards = cut.FindComponent<DashboardCardGrid>().Instance.Cards;
+        Assert.Equal(DashboardCardWidth.Full, visibility.GetWidth(Assert.Single(cards, card => card.Id == "investment-rate"), "assets"));
+        Assert.NotEqual(DashboardCardWidth.Full, visibility.GetWidth(Assert.Single(cards, card => card.Id == "salary-investment-rate"), "assets"));
+        Assert.Equal(["investment-rate", "salary-investment-rate", "fee-drag", "assets-history"],
+            visibility.GetOrder(["assets-history", "investment-rate", "salary-investment-rate", "fee-drag"], "assets"));
+    }
 }

@@ -90,6 +90,7 @@ public class OverviewPagesInitialRangeTests
         }
         context.ComponentFactories.AddStub<InvestmentPaycheckEstimatorCard>();
         context.ComponentFactories.AddStub<MonthlyInvestingCard>();
+        context.ComponentFactories.AddStub<InvestmentRateCard>();
         context.ComponentFactories.AddStub<DiversificationProxyCard>();
         context.ComponentFactories.AddStub<FeeDragCard>();
         context.ComponentFactories.AddStub<LiabilitiesTimeSeriesCard>();

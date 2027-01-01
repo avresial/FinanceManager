@@ -358,7 +358,7 @@ public sealed class AdminLabelPageTests
         Assert.Empty(page.FindAll("[aria-label='Rename Salary'], [aria-label='Remove Salary']"));
 
         await ClickAsync(page, "Why Salary is always kept");
-        Assert.Equal("Salary must stay: What you keep and Investment paycheck look for this name.", _messages.Current?.Text);
+        Assert.Equal("Salary must stay: What you keep, Investment rate and Investment paycheck look for this name.", _messages.Current?.Text);
 
         await SpendAsync(page, "Salary", "Want");
         Assert.Equal(["Want"], _server.Sent("add-classification"));
