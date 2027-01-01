@@ -37,7 +37,7 @@ h2 .fm-user-dim {
     max-width: 70%;
     height: 12px;
     border-radius: 6px;
-    background: var(--fill);
+    background: var(--fm-nested);
     vertical-align: -1px;
 }
 
@@ -74,7 +74,7 @@ h2 .fm-user-dim {
     margin-top: 10px;
     overflow: hidden;
     border-radius: 3px;
-    background: var(--fill);
+    background: var(--fm-nested);
 }
 
 .fm-user-meter > i {
@@ -116,7 +116,7 @@ h2 .fm-user-dim {
     min-height: 44px;
     padding: 0 16px;
     border-radius: 8px;
-    background: var(--fill);
+    background: var(--fm-nested);
     font-weight: 500;
 }
 
@@ -132,7 +132,7 @@ h2 .fm-user-dim {
     margin-bottom: 6px;
     padding: 4px 4px 4px 12px;
     border-radius: 8px;
-    background: var(--fill);
+    background: var(--fm-nested);
 }
 
 .fm-user-code code {
@@ -163,8 +163,9 @@ h2 .fm-user-dim {
     display: none;
     padding: 4px 8px;
     border-radius: 6px;
-    background: var(--message);
-    color: var(--message-text);
+    background: var(--fm-raised);
+    box-shadow: var(--mud-elevation-4);
+    color: var(--strong);
     font-size: 12px;
     line-height: 1.4;
     pointer-events: none;
@@ -220,7 +221,7 @@ h2 .fm-user-dim {
 
     .fm-user-code button:hover,
     .fm-user-action:hover {
-        background: var(--fill);
+        background: var(--fm-nested);
     }
 
     .fm-user-action:not(.fm-user-action--remove):hover {

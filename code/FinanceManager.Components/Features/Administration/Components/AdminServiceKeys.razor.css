@@ -82,7 +82,7 @@ button.service-row:hover {
     max-height: calc(100dvh - var(--fm-appbar-space) - 36px);
     overflow: auto;
     border-radius: 16px;
-    background: var(--mud-palette-surface);
+    background: var(--fm-raised);
     box-shadow: 0 0 0 1px var(--mud-palette-divider), 0 6px 28px rgb(0 0 0 / 19%);
 }
 
@@ -131,7 +131,7 @@ button.service-row:hover {
     margin-block: 20px 24px;
 }
 
-.service-fields ::deep input::placeholder {
+.service-fields ::deep .mud-input input::placeholder {
     color: var(--mud-palette-text-secondary);
     opacity: 1;
 }
@@ -147,12 +147,6 @@ button.service-row:hover {
 .service-actions ::deep .mud-button-root {
     min-height: 42px;
     text-transform: none;
-}
-
-@media (min-width: 1280px) and (prefers-color-scheme: dark) {
-    .service-panel {
-        background: color-mix(in srgb, var(--mud-palette-background) 94%, white);
-    }
 }
 
 .service-once {

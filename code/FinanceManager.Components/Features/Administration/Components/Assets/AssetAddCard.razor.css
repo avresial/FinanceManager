@@ -102,13 +102,14 @@
     margin-top: 12px;
     padding-block: 10px;
     border-top: 1px solid var(--asset-line);
-    background: var(--asset-panel);
+    background: var(--fm-raised);
 }
 
 .asset-add-footer { display: flex; justify-content: flex-end; align-items: center; gap: 16px; }
 
 @media (max-width: 1279.98px) {
     .asset-add-head { padding-right: 0; }
+    .asset-add-foot { background: var(--mud-palette-background); }
 }
 
 .asset-add-review-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
