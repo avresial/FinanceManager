@@ -195,13 +195,14 @@ public sealed class AdminDashboardSnapshotTests
 
         SelectNewUsers(cut);
 
-        Assert.Equal(9, cut.FindComponent<ApexPointSeries<ChartEntryModel>>().Instance.Items.Single().Value);
+        // While the page is still busy rendering, a click is only queued, so wait for the chart to change.
+        cut.WaitForAssertion(() => Assert.Equal(9, Series(cut).Single().Value));
         var signups = cut.FindComponent<ApexChart<ChartEntryModel>>().Instance;
         Assert.NotSame(active.Options, signups.Options);
         Assert.NotEqual(active.Options.Chart.Id, signups.Options.Chart.Id);
 
         cut.Find(".chart-switch button:first-child").Click();
-        Assert.Equal(4, DailyActiveSeries(cut).Single().Value);
+        cut.WaitForAssertion(() => Assert.Equal(4, DailyActiveSeries(cut).Single().Value));
         Assert.Equal(1, handler.ChartRequests);
         Assert.Equal(1, handler.DailyActiveRequests);
     }
