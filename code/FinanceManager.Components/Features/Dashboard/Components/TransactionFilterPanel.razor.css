@@ -102,6 +102,8 @@
 }
 
 .fm-filter-directions {
+    /* Darker than on the chips: here the accent tint lies on top of the fill. */
+    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 24%, var(--mud-palette-text-primary));
     position: relative;
     isolation: isolate;
     display: grid;
@@ -202,6 +204,11 @@
     background: var(--fm-tx-fill);
     color: inherit;
     font-size: 1rem;
+}
+
+.fm-filter-find input::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
 }
 
 .fm-filter-hint {

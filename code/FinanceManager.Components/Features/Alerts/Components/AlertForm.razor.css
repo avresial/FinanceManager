@@ -30,7 +30,7 @@ select {
     padding: 0 12px;
     border: 1px solid var(--field-line);
     border-radius: 9px;
-    background: var(--field);
+    background: var(--fm-nested);
     /* Smaller text makes iOS zoom into the field. */
     font-size: 16px;
 }
@@ -38,11 +38,11 @@ select {
 select {
     padding-right: 34px;
     appearance: none;
-    background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23999'%3E%3Cpath d='m7 10 5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 8px center / 24px;
+    background: var(--fm-nested) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23999'%3E%3Cpath d='m7 10 5 5 5-5z'/%3E%3C/svg%3E") no-repeat right 8px center / 24px;
 }
 
 option {
-    background: var(--raised);
+    background: var(--fm-raised);
     color: var(--strong);
 }
 
