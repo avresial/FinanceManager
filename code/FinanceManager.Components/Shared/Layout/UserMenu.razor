@@ -9,16 +9,17 @@
                  Class="@(NavDestinations.Settings.Matches(Navigation.ToBaseRelativePath(Navigation.Uri)) ? "fm-user-menu--active" : null)">
             @if (Area == NavArea.Admin)
             {
-                <MudMenuItem Icon="@Icons.Material.Filled.AccountBalanceWallet" Href="/" data-testid="nav-finance-manager">Back to app</MudMenuItem>
+                <MudMenuItem Icon="@Icons.Material.Outlined.AccountBalanceWallet" Href="/" data-testid="nav-finance-manager">Back to app</MudMenuItem>
             }
             else
             {
                 <AuthorizeView Roles="Admin" Context="adminContext">
-                    <MudMenuItem Icon="@Icons.Material.Filled.AdminPanelSettings" Href="@NavArea.Admin.Dashboard.Href" data-testid="nav-admin">Admin</MudMenuItem>
+                    <MudMenuItem Icon="@Icons.Material.Outlined.AdminPanelSettings" Href="@NavArea.Admin.Dashboard.Href" data-testid="nav-admin">Admin</MudMenuItem>
                 </AuthorizeView>
             }
             <MudMenuItem Icon="@NavDestinations.Settings.Icon" Href="@NavDestinations.Settings.Href" data-testid="@NavDestinations.Settings.TestId">Settings</MudMenuItem>
-            <MudMenuItem Icon="@Icons.Material.Filled.Logout" OnClick="OnLogOut" data-testid="nav-logout">Log out</MudMenuItem>
+            <MudDivider />
+            <MudMenuItem Icon="@Icons.Material.Outlined.Logout" OnClick="OnLogOut" data-testid="nav-logout">Log out</MudMenuItem>
         </MudMenu>
     </MudTooltip>
     <div class="fm-user-face" aria-hidden="true">
