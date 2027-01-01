@@ -1,25 +1,26 @@
+/* This page loads neither MudBlazor nor app.css, so it repeats the app's colours: canvas, muted and line are Background,
+   TextSecondary and LinesDefault in App.razor, button is --fm-nested in app.css, the rest is from AuthPage.razor.css. */
 :root {
     color-scheme: light dark;
-    --canvas: #faf8f3;
-    --text: #23201b;
-    --muted: #60584d;
-    --line: #d7d0c3;
+    --canvas: #f5f5f5;
+    --text: #212121;
+    --muted: rgba(0, 0, 0, .6);
+    --line: rgba(0, 0, 0, .12);
     --accent: #ffb528;
     --accent-hover: #ffc452;
     --focus: #805100;
-    --button: #efeae0;
-    --button-hover: #e6dece;
+    --button: rgba(0, 0, 0, .04);
+    --button-hover: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
         --canvas: #121212;
-        --text: #efede8;
-        --muted: #bcb8af;
-        --line: #393632;
+        --text: #ececec;
+        --muted: rgba(255, 255, 255, .6);
+        --line: rgba(255, 255, 255, .12);
         --focus: #ffbe48;
-        --button: #292623;
-        --button-hover: #37322d;
+        --button: rgba(255, 255, 255, .06);
     }
 }
 

@@ -16,11 +16,11 @@ li {
     align-items: baseline;
     gap: .75rem;
     padding: .625rem 0;
-    border-top: 1px solid var(--auth-line);
+    border-top: 1px solid var(--mud-palette-lines-default);
 }
 
 /* Escaped: the bundled stylesheet is served without a charset. */
 li::before { content: "\2022"; color: var(--auth-focus); }
-li:last-child { border-bottom: 1px solid var(--auth-line); }
+li:last-child { border-bottom: 1px solid var(--mud-palette-lines-default); }
 
 p { margin: 0 0 .75rem; font-weight: 600; }
