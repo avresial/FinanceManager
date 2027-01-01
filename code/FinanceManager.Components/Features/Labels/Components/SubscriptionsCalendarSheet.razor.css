@@ -83,7 +83,6 @@ button.fm-subcal-day:focus-visible {
 
 .fm-subcal-day--outside {
     color: var(--mud-palette-text-secondary);
-    opacity: 0.6;
 }
 
 .fm-subcal-day--today > span {

@@ -141,7 +141,8 @@
 .feed-extra .mud-chip-content { min-width: 0; white-space: normal; }
 @media (hover: hover) {
     .feed-actions button:hover { background: var(--mud-palette-action-default-hover); }
-    .feed-summary:hover .feed-title strong, .feed-entry .feed-more:hover { color: var(--feed-ink); }
+    /* Text needs the readable amber: the ink mix is 3.3:1 on the light page. */
+    .feed-summary:hover .feed-title strong, .feed-entry .feed-more:hover { color: var(--fm-primary-text); }
 }
 
 @container (max-width: 610px) {
