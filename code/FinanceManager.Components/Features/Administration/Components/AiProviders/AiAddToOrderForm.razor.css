@@ -9,6 +9,13 @@
     color: var(--fm-primary-text);
 }
 
+/* The amber label is 4.4:1 on the light theme's hover grey. */
+@media (prefers-color-scheme: light) {
+    .fm-add ::deep .fm-add-open:hover {
+        color: var(--mud-palette-text-primary);
+    }
+}
+
 .fm-add ::deep .fm-add-open .mud-button-label {
     gap: 12px;
 }
