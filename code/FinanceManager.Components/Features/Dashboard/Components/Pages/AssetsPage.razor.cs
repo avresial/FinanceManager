@@ -7,6 +7,8 @@ namespace FinanceManager.Components.Features.Dashboard.Components.Pages;
 
 public partial class AssetsPage : ComponentBase
 {
+    private static readonly string[] _ranges = ["1M", "3M", "6M", "YTD", "1Y"];
+
     private static readonly DashboardGridCard[] _cards =
     [
         new("assets-history", "Assets value over time", new(12, 12), DashboardCardWidths.HalfToFull, DashboardCardPreview.Area),

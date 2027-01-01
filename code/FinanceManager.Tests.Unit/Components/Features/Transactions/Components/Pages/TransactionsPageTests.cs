@@ -156,7 +156,7 @@ public sealed class TransactionsPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal(217, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount));
-        Assert.Equal("Cash balance", cut.Find(".fm-balance-header h2").TextContent);
+        Assert.Equal("Cash balance", cut.Find(".fm-range-header h2").TextContent);
         Assert.Empty(cut.FindAll("[data-testid='balance-all-transactions']"));
 
         handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", -5m, 1)];
@@ -166,7 +166,7 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Equal("1 matching entry", cut.Find("[data-testid=transactions-match-status]").TextContent));
         Assert.Equal(1, cut.FindComponent<TransactionLogToolbar>().Instance.MatchCount);
         // The chart ignores the direction, so a note says it still shows all transactions.
-        Assert.Contains("all transactions", cut.Find(".fm-balance-header [data-testid='balance-all-transactions']").TextContent);
+        Assert.Contains("all transactions", cut.Find(".fm-range-header [data-testid='balance-all-transactions']").TextContent);
 
         // Clearing the last filter is announced too.
         handler.RangeChange = [new(TransactionKindDto.Cash, "PLN", 5m, 214)];
@@ -244,7 +244,7 @@ public sealed class TransactionsPageTests
         Assert.True(start > DateTime.UtcNow.AddMonths(-2), "range=1m starts one month back, not at the default three");
         var toolbar = cut.FindComponent<TransactionLogToolbar>();
         Assert.Equal("netflix", toolbar.Instance.SearchText);
-        Assert.Equal("1M", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal("1M", cut.FindComponent<DateRangeSelector>().Instance.SelectedRange);
     }
 
     [Theory]
@@ -361,7 +361,7 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
         var query = QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query);
         Assert.Equal(new DateTime(2024, 2, 29), ParseDate(query["start"]!).Date);
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
         Assert.Equal("Custom", range.Instance.SelectedRange);
         Assert.Equal(new DateTime(2024, 2, 29), range.Instance.CustomDateRange!.Start);
     }
@@ -376,7 +376,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
-        Assert.Equal("3M", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal("3M", cut.FindComponent<DateRangeSelector>().Instance.SelectedRange);
     }
 
     [Fact]
@@ -389,7 +389,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
-        Assert.Equal("3M", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal("3M", cut.FindComponent<DateRangeSelector>().Instance.SelectedRange);
     }
 
     [Fact]
@@ -572,11 +572,11 @@ public sealed class TransactionsPageTests
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
         var month = ParseDate(QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query)["start"]!)
             .ToString("MMMM", CultureInfo.InvariantCulture);
-        var button = cut.Find(".fm-balance-range[aria-pressed='true']");
+        var button = cut.Find(".fm-range-button[aria-pressed='true']");
         Assert.Equal(month, button.TextContent.Trim());
         Assert.Equal($"{month}, this calendar month", button.GetAttribute("aria-label"));
         Assert.Equal($"{month}, this calendar month", button.GetAttribute("title"));
-        Assert.Equal("Month", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal("Month", cut.FindComponent<DateRangeSelector>().Instance.SelectedRange);
         Assert.Equal(month, cut.FindComponent<FinanceManager.Components.Features.Transactions.Insights.Components.TransactionsInsights>().Instance.RangeLabel);
     }
 
@@ -596,7 +596,7 @@ public sealed class TransactionsPageTests
         await ScrollToEndAsync(cut);
         cut.WaitForAssertion(() => Assert.Equal(3, cut.FindAll("[data-testid='transaction-history-row']").Count));
 
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
         await cut.InvokeAsync(() => range.Instance.SelectedRangeChanged.InvokeAsync("1M"));
 
         cut.WaitForAssertion(() =>
@@ -620,7 +620,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Single(handler.Requests));
 
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
         await cut.InvokeAsync(() => range.Instance.CustomDateRangeChanged.InvokeAsync(
             new DateRange(new DateTime(2026, 1, 1), new DateTime(2026, 1, 31))));
 
@@ -688,7 +688,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Single(handler.Requests));
 
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
         await cut.InvokeAsync(() => range.Instance.SelectedRangeChanged.InvokeAsync("1M"));
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transaction-history-row']")));
 
@@ -878,7 +878,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         Assert.Equal([5L], EntryIds(cut));
 
-        await cut.InvokeAsync(() => cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRangeChanged.InvokeAsync("1M"));
+        await cut.InvokeAsync(() => cut.FindComponent<DateRangeSelector>().Instance.SelectedRangeChanged.InvokeAsync("1M"));
         cut.WaitForAssertion(() => Assert.Equal([9L], EntryIds(cut)));
         slowRefresh.SetResult(JsonResponse(Page([Entry(7, _oct15)], null)));
         await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
@@ -1077,7 +1077,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Equal($"Show from {DateFormatter.Format(olderDay)}",
             cut.Find("[data-testid='transactions-show-older']").TextContent.Trim()));
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
         Assert.Equal("3M", range.Instance.SelectedRange);
         var originalQuery = QueryHelpers.ParseQuery(Assert.Single(handler.Requests).Query);
         var olderQuery = QueryHelpers.ParseQuery(Assert.Single(handler.OlderRequests).Query);
@@ -1226,7 +1226,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
 
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
-        Assert.Equal("3M", cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal("3M", cut.FindComponent<DateRangeSelector>().Instance.SelectedRange);
         Assert.Single(cut.FindAll("[data-testid='transactions-empty'] button"));
     }
 
@@ -1241,7 +1241,7 @@ public sealed class TransactionsPageTests
         await using var context = CreateContext(handler);
         var cut = context.Render<TransactionsPage>();
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll("[data-testid='transactions-show-older']")));
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
 
         if (custom)
             await cut.InvokeAsync(() => range.Instance.CustomDateRangeChanged.InvokeAsync(new DateRange(_oct13.Date, _oct15.Date)));
@@ -1274,7 +1274,7 @@ public sealed class TransactionsPageTests
         cut.Find("[data-testid='transactions-longer-range']").Click();
 
         cut.WaitForAssertion(() => Assert.Equal(2, handler.Requests.Count));
-        Assert.Equal(longer, cut.FindComponent<TransactionBalanceRange>().Instance.SelectedRange);
+        Assert.Equal(longer, cut.FindComponent<DateRangeSelector>().Instance.SelectedRange);
     }
 
     [Fact]
@@ -1430,7 +1430,7 @@ public sealed class TransactionsPageTests
         Assert.Equal(widenedFeed["end"], widenedSummary["end"]);
 
         // MudDateRangePicker echoes CustomDateRangeChanged after a programmatic update; the guard must suppress a duplicate load.
-        var range = cut.FindComponent<TransactionBalanceRange>();
+        var range = cut.FindComponent<DateRangeSelector>();
         await cut.InvokeAsync(() => range.Instance.CustomDateRangeChanged.InvokeAsync(new DateRange(olderDay, today)));
         Assert.Equal(2, handler.Requests.Count);
 
@@ -1633,7 +1633,7 @@ public sealed class TransactionsPageTests
         var cut = context.Render<TransactionsPage>();
 
         cut.WaitForAssertion(() => Assert.EndsWith(reason, cut.Find("[data-testid='transactions-empty'] p").TextContent));
-        var range = cut.FindComponent<TransactionBalanceRange>().Instance;
+        var range = cut.FindComponent<DateRangeSelector>().Instance;
         Assert.Contains(DateFormatter.FormatRange(range.Start, range.End), cut.Find("[data-testid='transactions-empty'] p").TextContent);
         Assert.Equal(chartHasNote ? 1 : 0, cut.FindAll("[data-testid='balance-all-transactions']").Count);
 

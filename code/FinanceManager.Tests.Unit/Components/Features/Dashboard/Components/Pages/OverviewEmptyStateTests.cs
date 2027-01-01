@@ -6,7 +6,6 @@ using FinanceManager.Components.Features.MoneyFlow.HttpClients;
 using FinanceManager.Domain.Identity.Entities;
 using FinanceManager.Domain.Identity.Services;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -26,18 +25,13 @@ public class OverviewEmptyStateTests
 
     // Whatever the balances are: an overdraft paid off within a year leaves only zeros in a yearly series.
     [Fact]
-    public async Task WithTransactions_TheDatePickerAndCardsStay_AndNoBalanceIsAskedFor()
+    public async Task WithTransactions_TheRangeSelectorAndCardsStay_AndNoBalanceIsAskedFor()
     {
         var handler = new OverviewPresenceHandler(hasTransactions: true);
         await using var context = CreateContext(handler);
-        var actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
 
-        AssertCards(context.Render<AssetsPage>());
-        Assert.Single(actions.FindComponents<Stub<DashboardDatePicker>>());
-        await context.DisposeComponentsAsync();
-        actions = context.Render<SectionOutlet>(parameters => parameters.Add(section => section.SectionName, "page-actions"));
-        AssertCards(context.Render<LiabilitiesPage>());
-        Assert.Single(actions.FindComponents<Stub<DashboardDatePicker>>());
+        AssertCardsWithRange(context.Render<AssetsPage>());
+        AssertCardsWithRange(context.Render<LiabilitiesPage>());
         Assert.All(handler.Requests, path => Assert.Equal("/api/TransactionLog/Exists/1", path));
     }
 
@@ -72,6 +66,12 @@ public class OverviewEmptyStateTests
             Assert.Equal(href, cut.Find($"[data-testid='{testId}'] a").GetAttribute("href"));
             Assert.Empty(cut.FindComponents<DashboardCardGrid>());
         });
+
+    private static void AssertCardsWithRange<T>(IRenderedComponent<T> cut) where T : class, IComponent
+    {
+        AssertCards(cut);
+        Assert.Single(cut.FindComponents<Stub<OverviewRangeSelector>>());
+    }
 
     private static void AssertCards<T>(IRenderedComponent<T> cut) where T : class, IComponent
     {
