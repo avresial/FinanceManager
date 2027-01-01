@@ -12,5 +12,5 @@ public static class NavDestinations
     public static readonly NavDestination Liabilities = new("Liabilities", Icons.Material.Filled.CreditCard, "Liabilities", "nav-liabilities");
     public static readonly NavDestination Alerts = new("Alerts", Icons.Material.Filled.Notifications, "Alerts", "nav-alerts");
     public static readonly NavDestination Automation = new("Automation", Icons.Material.Filled.AutoFixHigh, "TransactionRules", "nav-transaction-rules");
-    public static readonly NavDestination Settings = new("Settings", Icons.Material.Filled.Settings, "UserSettings", "nav-settings");
+    public static readonly NavDestination Settings = new("Settings", Icons.Material.Outlined.Settings, "UserSettings", "nav-settings");
 }

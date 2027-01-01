@@ -16,6 +16,10 @@
     font-size: 0;
 }
 
+.fm-user ::deep .mud-menu-button-activator[aria-expanded="true"] {
+    background: var(--fm-nested);
+}
+
 .fm-user ::deep .fm-user-menu--active .mud-menu-button-activator {
     background: color-mix(in srgb, var(--mud-palette-primary) 14%, transparent);
 }
