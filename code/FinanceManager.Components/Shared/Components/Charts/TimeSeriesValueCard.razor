@@ -92,7 +92,7 @@
                 break;
 
             case LoadState.Ready:
-                <div style="position:absolute;inset:0;">
+                <div class="fm-line-chart" style="position:absolute;inset:0;">
                     <ApexChart @key="ChartAccent" @ref="_chart" TItem="TimeSeriesModel" Options="_options" Height="@("100%")"
                               >
                         <ApexPointSeries TItem="TimeSeriesModel"

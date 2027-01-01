@@ -1,3 +1,4 @@
+using ApexCharts;
 using FinanceManager.Domain.MoneyFlow.Entities;
 using System.Text.Json;
 
@@ -5,6 +6,23 @@ namespace FinanceManager.Components.Shared.Helpers;
 
 public static class ChartHelper
 {
+    /// <summary>
+    /// A y-axis that takes no width: its labels are drawn inside the plot, just above their gridlines. The container
+    /// needs the <c>fm-line-chart</c> class, which insets the labels and keeps them readable over the line.
+    /// </summary>
+    public static YAxis CreateInsideYAxis() => new()
+    {
+        Floating = true,
+        ForceNiceScale = false,
+        AxisBorder = new AxisBorder { Show = false },
+        AxisTicks = new AxisTicks { Show = false },
+        // ApexCharts draws the labels 2px inside the plot, so -2 starts them on its edge.
+        Labels = new YAxisLabels { Align = Align.Left, OffsetX = -2, OffsetY = -8 },
+    };
+
+    /// <summary>Grid padding for a line that runs from edge to edge, with room above for the top label. The 2px keep a change on the last day from being cut off.</summary>
+    public static Padding EdgeToEdgePadding() => new() { Left = 0, Right = 2, Top = -8 };
+
     /// <summary>
     /// Carries the final known value through the requested chart end date when a bucketed
     /// cumulative series ends at the first date of its final bucket. The source sequence is not
@@ -164,11 +182,13 @@ public static class ChartHelper
     /// Y scale with round, evenly spaced ticks: the padded range is snapped outwards to a 1/2/5
     /// step so every gridline lands on a round value. <paramref name="targetBands"/> is the
     /// approximate number of bands; the returned tick amount is the exact band count. A series that
-    /// never goes below zero gets no ticks below zero.
+    /// never goes below zero gets no ticks below zero, and the top is the first tick at or above the highest value.
     /// </summary>
     public static (double Min, double Max, int TickAmount) GetNiceYScale(double minimum, double maximum, int targetBands = 4)
     {
         var (low, high) = AddYRangePadding(minimum, maximum);
+        if (maximum > minimum)
+            high = maximum;
         var step = GetNiceStep((high - low) / targetBands);
         var niceLow = Math.Floor(low / step) * step;
         if (minimum >= 0)

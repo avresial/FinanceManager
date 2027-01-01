@@ -4,6 +4,10 @@
     /* As the loading block, so both draw in the same rectangle. */
     padding: 8px 0 15px;
     overflow: hidden;
+    --fm-line-chart-surface: var(--mud-palette-background);
+    /* On phones the page sets its side padding here, so the line runs to both screen edges. */
+    --fm-line-chart-inset: var(--fm-tx-bleed, 0px);
+    margin-inline: calc(-1 * var(--fm-tx-bleed, 0px));
 }
 
 @media (prefers-reduced-motion: no-preference) {

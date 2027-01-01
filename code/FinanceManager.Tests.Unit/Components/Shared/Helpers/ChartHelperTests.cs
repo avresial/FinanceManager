@@ -117,7 +117,7 @@ public class ChartHelperTests
     public void GetNiceYScale_NeverGoesBelowZeroWhenNoValueIsNegative()
     {
         // A series that fell to 0 after a full exit: padding would otherwise add an empty band under the 0 line.
-        Assert.Equal((0, 120, 6), ChartHelper.GetNiceYScale(0, 100, 6));
+        Assert.Equal((0, 100, 5), ChartHelper.GetNiceYScale(0, 100, 6));
         Assert.True(ChartHelper.GetNiceYScale(-5, 100).Min < -5);
     }
 
@@ -126,6 +126,13 @@ public class ChartHelperTests
     {
         // Net cash flow swinging -1,300 -> 5,000: padded to -1,615 -> 5,315, snapped to 2k steps.
         Assert.Equal((-2_000, 6_000, 4), ChartHelper.GetNiceYScale(-1_300, 5_000));
+    }
+
+    [Fact]
+    public void GetNiceYScale_AddsNoEmptyBandAboveTheData()
+    {
+        // 14.8k is under 15k; padding it first used to push the axis up to 20k.
+        Assert.Equal((0, 15_000, 3), ChartHelper.GetNiceYScale(4_100, 14_800, 3));
     }
 
     [Fact]

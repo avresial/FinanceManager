@@ -6,6 +6,8 @@
 /* On a narrow card the value starts under the title, with its change beside it. */
 .fm-tsvc-card {
     container-type: inline-size;
+    /* As the card header's side padding. */
+    --fm-line-chart-inset: 16px;
 }
 
 @container (max-width: 480px) {
