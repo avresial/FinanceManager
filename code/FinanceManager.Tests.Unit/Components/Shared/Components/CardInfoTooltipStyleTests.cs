@@ -40,9 +40,9 @@ public class CardInfoTooltipStyleTests
         var surface = styles.ComputeCascadedStyle(tooltip, null!);
         var arrow = styles.ComputeCascadedStyle(tooltip.Pseudo("after")!, null!);
 
-        Assert.Equal("var(--mud-palette-surface)", surface.GetPropertyValue("background-color"));
+        Assert.Equal("var(--fm-raised)", surface.GetPropertyValue("background-color"));
         Assert.Equal("var(--mud-palette-text-primary)", surface.GetPropertyValue("color"));
-        Assert.Equal("var(--mud-palette-surface)", arrow.GetPropertyValue("border-top-color"));
+        Assert.Equal("var(--fm-raised)", arrow.GetPropertyValue("border-top-color"));
     }
 
     private static async Task<string> RenderOpenTooltip(string? tooltipClass)
