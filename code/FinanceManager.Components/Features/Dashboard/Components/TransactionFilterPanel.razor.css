@@ -8,7 +8,7 @@
     max-height: var(--filter-max-height, 90dvh);
     height: var(--filter-search-height, auto);
     overflow: hidden;
-    background: color-mix(in srgb, var(--mud-palette-background) 75%, var(--mud-palette-surface));
+    background: var(--fm-raised);
     color: var(--mud-palette-text-primary);
     border: 1px solid var(--mud-palette-divider);
     border-radius: 14px;

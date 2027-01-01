@@ -60,7 +60,7 @@ button.service-row:hover {
 }
 
 .service-on {
-    color: var(--mud-palette-success);
+    color: color-mix(in srgb, var(--mud-palette-success) 85%, black);
 }
 
 .service-on::before {

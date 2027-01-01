@@ -20,7 +20,7 @@ input {
     border-radius: 9px;
     padding-inline: 12px;
     color: var(--mud-palette-text-primary);
-    background: var(--mud-palette-background);
+    background: var(--fm-nested);
     font: inherit;
 }
 
@@ -39,7 +39,7 @@ input:focus {
     padding: 6px;
     border: 1px solid var(--mud-palette-divider);
     border-radius: 12px;
-    background: var(--mud-palette-surface);
+    background: var(--fm-raised);
     box-shadow: 0 6px 28px rgb(0 0 0 / 20%);
 }
 

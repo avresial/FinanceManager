@@ -1,7 +1,7 @@
 .fm-users {
     --strong: #333;
-    --dim: #666;
-    --near: #8a5a00;
+    --dim: #5f5f5f;
+    --near: #855300;
     --line: rgba(0, 0, 0, .13);
     --fill: rgba(0, 0, 0, .05);
     --raised: var(--mud-palette-background);

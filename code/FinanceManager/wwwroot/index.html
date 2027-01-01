@@ -56,9 +56,10 @@
 
     <style>
         :root {
-            --app-bg: #ffffff;
+            /* The palette's Background (App.razor), so the page keeps its colour when the app takes over. */
+            --app-bg: #f5f5f5;
             --app-text: #111827;
-            --app-text-muted: #6b7280;
+            --app-text-muted: #5f6673;
             --app-spinner: #0d6efd;
             /* bootstrap primary */
             --app-ring-track: #e5e7eb;
@@ -74,8 +75,7 @@
 
         @media (prefers-color-scheme: dark) {
             :root {
-                --app-bg: rgba(33, 33, 33, 1);
-                /* dark slate */
+                --app-bg: #121212;
                 --app-text: #e6eef8;
                 --app-text-muted: #94a3b8;
                 --app-spinner: #66a3ff;

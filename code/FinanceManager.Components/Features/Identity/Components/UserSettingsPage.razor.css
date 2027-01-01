@@ -161,7 +161,7 @@
     border-radius: 9px;
     padding-inline: 12px;
     color: var(--mud-palette-text-primary);
-    background: var(--mud-palette-background);
+    background: var(--fm-nested);
     font: inherit;
 }
 
