@@ -2,7 +2,6 @@
     --fm-content-width: 640px;
     --fm-card-width: 440px;
     --log-row-height: 46px;
-    --log-amber: #8a5a00;
     --log-dim: var(--mud-palette-text-secondary);
     --log-line: var(--mud-palette-divider);
     --log-fill: color-mix(in srgb, var(--mud-palette-text-primary) 5%, transparent);
@@ -12,7 +11,6 @@
 
 @media (prefers-color-scheme: dark) {
     .fm-logs {
-        --log-amber: #ffb938;
         color: #e2e2e2;
     }
 }
@@ -68,7 +66,7 @@
 
 .fm-logs .fm-logs-filter[aria-pressed=true],
 .fm-logs .fm-logs-new button {
-    color: var(--log-amber);
+    color: var(--fm-primary-text);
 }
 
 .fm-logs .fm-logs-filter[aria-pressed=true],
@@ -77,7 +75,7 @@
 }
 
 .fm-logs .fm-logs-row[aria-pressed=true] {
-    box-shadow: inset 3px 0 var(--log-amber);
+    box-shadow: inset 3px 0 var(--mud-palette-primary);
 }
 
 .fm-logs-row {
@@ -133,7 +131,7 @@
 }
 
 .fm-logs-level[data-level=Warning] {
-    color: var(--log-amber);
+    color: var(--mud-palette-warning);
 }
 
 .fm-logs-scope,
@@ -159,7 +157,7 @@
 
 .fm-logs ::deep :focus-visible,
 .fm-logs :focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 

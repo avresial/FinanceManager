@@ -29,7 +29,7 @@ dd {
 }
 
 .fm-alert-hit {
-    color: var(--accent);
+    color: var(--fm-primary-text);
 }
 
 h3 {
@@ -88,7 +88,7 @@ a:focus-visible,
 
 .fm-alert-more {
     min-height: 40px;
-    color: var(--accent);
+    color: var(--fm-primary-text);
     font-size: 13px;
     font-weight: 500;
 }

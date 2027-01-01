@@ -48,8 +48,8 @@ code {
 .app-selector button:hover { background: var(--fm-nested); }
 
 .app-selector button[aria-pressed="true"] {
-    background: var(--auth-tint);
-    color: var(--auth-focus);
+    background: var(--fm-primary-tint);
+    color: var(--fm-primary-text);
 }
 
 .steps {
@@ -178,7 +178,7 @@ summary {
     cursor: pointer;
 }
 
-summary:hover { color: var(--auth-focus); }
+summary:hover { color: var(--fm-primary-text); }
 details p { margin: 0 0 .75rem; }
 
 @media (max-width: 599px) {

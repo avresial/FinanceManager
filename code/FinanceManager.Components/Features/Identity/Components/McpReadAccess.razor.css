@@ -20,7 +20,7 @@ li {
 }
 
 /* Escaped: the bundled stylesheet is served without a charset. */
-li::before { content: "\2022"; color: var(--auth-focus); }
+li::before { content: "\2022"; color: var(--fm-primary-text); }
 li:last-child { border-bottom: 1px solid var(--mud-palette-lines-default); }
 
 p { margin: 0 0 .75rem; font-weight: 600; }

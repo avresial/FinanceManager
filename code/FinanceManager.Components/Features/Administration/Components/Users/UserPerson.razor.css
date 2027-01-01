@@ -65,7 +65,7 @@ h2 .fm-user-dim {
 }
 
 .fm-user-use .fm-user-near {
-    color: var(--near);
+    color: var(--mud-palette-warning);
 }
 
 .fm-user-meter {
@@ -85,7 +85,7 @@ h2 .fm-user-dim {
 }
 
 .fm-user-meter--near > i {
-    background: var(--mud-palette-primary);
+    background: var(--mud-palette-warning);
 }
 
 .fm-user-gift {

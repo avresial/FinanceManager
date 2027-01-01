@@ -1,12 +1,7 @@
 .auth-page {
     color-scheme: light dark;
     --auth-text: #212121;
-    --auth-accent: #ffb528;
-    --auth-accent-hover: #ffc452;
-    --auth-focus: #805100;
-    --auth-tint: #ffb52838;
     --auth-field-border: #888;
-    --auth-error: #a12621;
     color: var(--auth-text);
     min-height: calc(100dvh - var(--fm-safe-top, 0px) - var(--fm-safe-bottom, 0px));
     padding-bottom: 3rem;
@@ -17,9 +12,6 @@
 @media (prefers-color-scheme: dark) {
     .auth-page {
         --auth-text: #ececec;
-        --auth-focus: #ffbe48;
-        --auth-tint: #ffb52826;
-        --auth-error: #ff9a94;
     }
 }
 
@@ -56,7 +48,7 @@ h1 {
 
 .auth-page ::deep a,
 .auth-page ::deep .auth-link {
-    color: var(--auth-focus);
+    color: var(--fm-primary-text);
     font-weight: 500;
 }
 
@@ -69,7 +61,7 @@ h1 {
 .auth-page ::deep .auth-link:disabled { opacity: .7; }
 
 .auth-page ::deep :focus-visible {
-    outline: 2px solid var(--auth-focus);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 3px;
     border-radius: .25rem;
 }
@@ -104,13 +96,13 @@ h1 {
 .auth-page ::deep .auth-input input:hover:not(:focus) { border-color: var(--mud-palette-text-secondary); }
 
 .auth-page ::deep .auth-input input:focus {
-    outline: 2px solid var(--auth-focus);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -1px;
     border-radius: .5625rem;
 }
 
-.auth-page ::deep .auth-input input[aria-invalid="true"] { border-color: var(--auth-error); }
-.auth-page ::deep .auth-input input[aria-invalid="true"]:focus { outline-color: var(--auth-error); }
+.auth-page ::deep .auth-input input[aria-invalid="true"] { border-color: var(--mud-palette-error); }
+.auth-page ::deep .auth-input input[aria-invalid="true"]:focus { outline-color: var(--mud-palette-error); }
 
 /* A filled-in field keeps the field colours instead of the browser's own. The page colour under the see-through fill hides it. */
 .auth-page ::deep .auth-input input:autofill {
@@ -139,7 +131,7 @@ h1 {
     color: var(--mud-palette-text-secondary);
 }
 
-.auth-page ::deep .auth-error { color: var(--auth-error); }
+.auth-page ::deep .auth-error { color: var(--mud-palette-error); }
 
 /* Shares the last field's line, which is empty here, and has room for two lines. */
 .auth-page ::deep .auth-form-error {
@@ -160,15 +152,15 @@ h1 {
     min-height: 44px;
     padding: .5rem 1rem;
     border-radius: .5625rem;
-    background: var(--auth-accent);
-    color: #201500;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
     font-weight: 600;
     text-align: center;
 }
 
-.auth-page ::deep .auth-primary:hover { background: var(--auth-accent-hover); text-decoration: none; }
+.auth-page ::deep .auth-primary:hover { background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff); text-decoration: none; }
 .auth-page ::deep .auth-primary:focus-visible { border-radius: .5625rem; }
-.auth-page ::deep .auth-primary:disabled { background: var(--auth-accent); opacity: .7; }
+.auth-page ::deep .auth-primary:disabled { background: var(--mud-palette-primary); opacity: .7; }
 .auth-page ::deep .auth-primary[aria-busy="true"] { cursor: wait; }
 
 .auth-page ::deep .auth-form .auth-primary,
@@ -203,7 +195,7 @@ h1 {
     color: var(--mud-palette-text-secondary);
 }
 
-.auth-page ::deep .auth-copy.auth-error { color: var(--auth-error); }
+.auth-page ::deep .auth-copy.auth-error { color: var(--mud-palette-error); }
 .auth-page ::deep .auth-copy:focus { outline: none; }
 
 .auth-page ::deep .auth-sr {

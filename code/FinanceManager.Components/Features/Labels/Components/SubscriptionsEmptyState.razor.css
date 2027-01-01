@@ -38,8 +38,8 @@
     width: 56px;
     height: 56px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-    color: color-mix(in srgb, var(--mud-palette-primary) 43%, var(--mud-palette-text-primary));
+    background: var(--fm-primary-tint);
+    color: var(--fm-primary-text);
 }
 
 .fm-subempty-message h2 {

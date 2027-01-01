@@ -60,7 +60,7 @@ input:focus,
 select:focus-visible {
     border-color: transparent;
     border-radius: 9px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -1px;
 }
 
@@ -84,12 +84,12 @@ label .fm-alert-error:not(:empty) {
 }
 
 .fm-alert-hint {
-    color: var(--accent);
+    color: var(--fm-primary-text);
 }
 
 .fm-alert-error button {
     min-height: 32px;
-    color: var(--accent);
+    color: var(--fm-primary-text);
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 3px;

@@ -45,7 +45,7 @@
 }
 
 .fm-labels-card .fm-label-row:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 

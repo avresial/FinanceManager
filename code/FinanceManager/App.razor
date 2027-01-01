@@ -82,7 +82,8 @@
             SecondaryContrastText = "rgba(0,0,0,0.87)",
             Success = Colors.Green.Darken3,
             Error = Colors.Red.Darken3,
-            Warning = Colors.Orange.Darken4,
+            // Orange.Darken4 is 3.8:1 as text on a card.
+            Warning = "#b23c00",
             Background = "#f5f5f5",
             AppbarBackground = "#f5f5f5",
             DrawerBackground = "#f5f5f5",
@@ -103,6 +104,9 @@
             SuccessContrastText = "rgba(0,0,0,0.87)",
             Error = Colors.Red.Lighten3,
             ErrorContrastText = "rgba(0,0,0,0.87)",
+            // MudBlazor's default (#ffa800) looks the same as Primary.
+            Warning = Colors.Orange.Lighten2,
+            WarningContrastText = "rgba(0,0,0,0.87)",
             // MudAlert paints its text in the *Darken shade, which loses contrast on a dark surface; lighter
             // shades keep alert messages at 4.5:1 or more on their tinted background.
             SuccessDarken = Colors.Green.Lighten3,

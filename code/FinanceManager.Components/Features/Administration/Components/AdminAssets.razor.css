@@ -4,28 +4,25 @@
     --asset-line: var(--mud-palette-divider);
     --asset-muted: var(--mud-palette-text-secondary);
     --asset-fill: var(--mud-palette-action-default-hover);
-    --asset-accent: #8a5a00;
-    --asset-button: #ffba16;
-    --asset-danger: #ac2922;
     color: var(--mud-palette-text-primary);
     font-size: 14px;
 }
 
 @media (prefers-color-scheme: dark) {
-    .asset-directory { color-scheme: dark; --asset-accent: #ffb938; --asset-button: #ffb300; --asset-danger: #ffa39b; }
+    .asset-directory { color-scheme: dark; }
 }
 .asset-register { min-width: 0; }
 .asset-toolbar { display: flex; align-items: center; gap: 12px; }
 .asset-toolbar ::deep .mud-input-control { margin: 0; min-width: 0; }
-.asset-directory ::deep button:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 2px; }
+.asset-directory ::deep button:focus-visible { outline: 2px solid var(--fm-primary-text); outline-offset: 2px; }
 .asset-toolbar ::deep .mud-input.mud-input-filled { border-radius: 8px; background: var(--fm-nested); }
 .asset-toolbar ::deep .mud-input-filled::before, .asset-toolbar ::deep .mud-input-filled::after { display: none; }
 .asset-directory .asset-toolbar ::deep .mud-input.mud-input-filled input.mud-input-root-filled { box-sizing: border-box; padding: 0 12px; height: 42px; }
 .asset-toolbar ::deep .mud-input input::placeholder { color: var(--asset-muted); opacity: 1; }
 .asset-toolbar button { flex: none; }
 .asset-directory ::deep :where(.asset-primary) {
-    background: var(--asset-button);
-    color: #201601;
+    background: var(--mud-palette-primary);
+    color: var(--mud-palette-primary-text);
     border-radius: 8px;
     min-height: 42px;
     padding: 0 14px;
@@ -34,7 +31,7 @@
 
 .asset-filters { display: flex; gap: 16px; border-bottom: 1px solid var(--asset-line); }
 .asset-filters button { min-height: 44px; color: var(--asset-muted); border-bottom: 2px solid transparent; }
-.asset-filters [aria-pressed=true] { color: var(--asset-accent); border-color: var(--mud-palette-primary); }
+.asset-filters [aria-pressed=true] { color: var(--fm-primary-text); border-color: var(--mud-palette-primary); }
 .asset-refresh { margin-left: auto; }
 .asset-row {
     display: grid;
@@ -54,7 +51,7 @@ button.asset-row:hover { background: var(--asset-fill); }
 .asset-kind, .asset-row small { color: var(--asset-muted); }
 .asset-name { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .asset-row small { display: block; }
-.asset-warning { color: var(--asset-accent); font-size: 13px; }
+.asset-warning { color: var(--mud-palette-warning); font-size: 13px; }
 .asset-empty { padding-block: 16px; }
 
 .asset-panel {
@@ -122,8 +119,8 @@ button.asset-row:hover { background: var(--asset-fill); }
     color: var(--mud-palette-text-primary);
     font-size: 15px;
 }
-.asset-content ::deep .asset-fields .asset-field-error { display: block; margin-top: 4px; color: var(--asset-danger); }
-.asset-content ::deep .asset-fields :is(input:not([type=checkbox]), select)[aria-invalid=true] { border-color: var(--asset-danger); }
+.asset-content ::deep .asset-fields .asset-field-error { display: block; margin-top: 4px; color: var(--mud-palette-error); }
+.asset-content ::deep .asset-fields :is(input:not([type=checkbox]), select)[aria-invalid=true] { border-color: var(--mud-palette-error); }
 .asset-content ::deep select option { background: var(--fm-raised); }
 .asset-content ::deep input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--mud-palette-primary); }
 

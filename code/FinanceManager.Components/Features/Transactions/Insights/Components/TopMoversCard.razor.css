@@ -96,7 +96,7 @@
 }
 
 .fm-mover-tabs ::deep .mud-toggle-group .mud-toggle-item:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -3px;
 }
 

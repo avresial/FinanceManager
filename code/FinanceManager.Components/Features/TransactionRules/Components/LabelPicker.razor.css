@@ -20,12 +20,12 @@
 }
 
 .label-box:has(input:focus) {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -1px;
 }
 
 .label-box[aria-invalid="true"] {
-    border-color: var(--bad);
+    border-color: var(--mud-palette-error);
 }
 
 .label-box input {
@@ -52,8 +52,8 @@
     min-height: 28px;
     padding: 0 7px 0 10px;
     border-radius: 14px;
-    background: var(--tint);
-    color: var(--accent);
+    background: var(--fm-primary-tint);
+    color: var(--fm-primary-text);
     font-size: 13px;
     text-align: left;
 }

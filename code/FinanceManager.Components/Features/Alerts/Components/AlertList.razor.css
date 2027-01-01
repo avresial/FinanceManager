@@ -57,7 +57,7 @@
 
 .fm-alert-open:focus-visible::after {
     border-radius: 8px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 
@@ -81,7 +81,7 @@
 }
 
 .fm-alert-status--strong {
-    color: var(--accent);
+    color: var(--fm-primary-text);
     font-weight: 500;
 }
 
@@ -156,7 +156,7 @@
 }
 
 .fm-alert-switch:focus-visible::before {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 4px;
 }
 

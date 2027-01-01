@@ -13,8 +13,8 @@
     height: 56px;
     margin-bottom: 12px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-    color: var(--accent);
+    background: var(--fm-primary-tint);
+    color: var(--fm-primary-text);
 }
 
 h2 {

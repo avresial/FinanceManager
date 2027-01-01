@@ -5,7 +5,6 @@
     --fm-card-width: 352px;
     --strong: #333;
     --dim: #5f5f5f;
-    --accent: #855300;
     --line: var(--mud-palette-lines-default);
     --fill: rgba(0, 0, 0, .04);
     --fill-strong: rgba(0, 0, 0, .08);
@@ -24,7 +23,6 @@
     .fm-alerts {
         --strong: #ececec;
         --dim: rgba(255, 255, 255, .6);
-        --accent: #ffb938;
         --fill: rgba(255, 255, 255, .06);
         --fill-strong: rgba(255, 255, 255, .11);
         --field-line: rgba(255, 255, 255, .32);
@@ -57,7 +55,7 @@
 }
 
 :where(.fm-alerts) ::deep :where(:focus-visible) {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 2px;
 }
 

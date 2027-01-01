@@ -91,7 +91,7 @@
 }
 
 .fm-fclist-row--chosen {
-    background: var(--fm-tx-accent-tint);
+    background: var(--fm-primary-tint);
     box-shadow: inset 3px 0 0 var(--stroke);
 }
 

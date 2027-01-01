@@ -107,7 +107,7 @@
 }
 
 .earnings-row[aria-pressed=true] {
-    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+    background: var(--fm-primary-tint);
 }
 
 .earnings-row b {

@@ -22,7 +22,7 @@ fieldset {
     margin-right: -8px;
     padding: 0 8px;
     border-radius: 8px;
-    color: var(--accent);
+    color: var(--fm-primary-text);
     font-weight: 500;
 }
 
@@ -117,8 +117,8 @@ fieldset {
 }
 
 .rule-case[aria-pressed="true"] {
-    background: var(--tint);
-    color: var(--accent);
+    background: var(--fm-primary-tint);
+    color: var(--fm-primary-text);
     font-weight: 500;
 }
 

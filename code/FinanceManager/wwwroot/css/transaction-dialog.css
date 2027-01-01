@@ -119,7 +119,7 @@
 }
 
 .fm-dialog-label .mud-button-icon-start {
-    color: var(--mud-palette-primary);
+    color: var(--fm-primary-text);
     margin-inline: 0 6px;
 }
 

@@ -22,10 +22,14 @@
 .asset-line-button span:last-child:not(:first-child) { text-align: right; }
 .asset-line-button small { display: block; color: var(--asset-muted); }
 .asset-muted, .asset-inspector ::deep summary, .asset-inspector ::deep .asset-fields small { color: var(--asset-muted); }
-.asset-link, .asset-warn { color: var(--asset-accent); }
-.asset-danger { color: var(--asset-danger); }
+.asset-link { color: var(--fm-primary-text); }
+.asset-warn { color: var(--mud-palette-warning); }
+.asset-danger { color: var(--mud-palette-error); }
 .asset-delete { margin-top: 6px; }
 .asset-editing { border-bottom: 1px solid var(--asset-line); padding-block: 8px; }
 .asset-symbol { padding-block: 8px; }
 .asset-inspector ::deep summary { min-height: 36px; padding-block: 7px; cursor: pointer; }
-.asset-inspector ::deep button:hover { filter: brightness(1.12); }
+.asset-inspector ::deep button:hover { filter: brightness(.9); }
+@media (prefers-color-scheme: dark) {
+    .asset-inspector ::deep button:hover { filter: brightness(1.12); }
+}

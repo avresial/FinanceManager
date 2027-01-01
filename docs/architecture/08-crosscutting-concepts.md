@@ -314,7 +314,7 @@ flowchart LR
     classDef muted fill:#9e9e9e,color:#000
     classDef ok fill:#2e7d32,color:#fff
     classDef err fill:#c62828,color:#fff
-    classDef warn fill:#ef6c00,color:#fff
+    classDef warn fill:#b23c00,color:#fff
 ```
 
 - **Accent (amber, `Primary`/`Secondary`):** actions (buttons, links), the selected/active state, and at most one key figure per card.
@@ -333,6 +333,19 @@ Each surface has one background colour. Use these values instead of writing new 
 | Panel or input inside another surface | `--fm-nested` | 6% white | 4% black |
 
 `App.razor` holds the first two and [`app.css`](../../code/FinanceManager/wwwroot/css/app.css) the other two. Inside MudBlazor dialogs and popovers `--mud-palette-surface` already equals `--fm-raised`. `app.css` gives MudBlazor and ApexCharts tooltips these colours, so charts set no tooltip theme. [`index.html`](../../code/FinanceManager/wwwroot/index.html) repeats the page colour for the boot screen. The [consent page](../../code/FinanceManager.Api/wwwroot/css/mcp-consent.css) loads neither file, so it repeats the page colour and the nested fill too.
+
+There is one amber, one red and one warning orange. Use these values instead of writing new ones:
+
+| Role | Value | Dark | Light |
+|---|---|---|---|
+| Amber fill, border or mark | `--mud-palette-primary` | `#ffa000` | `#ffb300` |
+| Text on an amber fill | `--mud-palette-primary-text` | 87% black | 87% black |
+| Amber text, link, icon or focus ring | `--fm-primary-text` | `#ffa000` | `#805100` |
+| Amber tint behind a selected item or icon | `--fm-primary-tint` | 17% primary | 17% primary |
+| Error, destructive action | `--mud-palette-error` | `#ef9a9a` | `#c62828` |
+| Warning | `--mud-palette-warning` | `#ffb74d` | `#b23c00` |
+
+Derive other tints and hover shades from them with `color-mix`. The consent page repeats the ambers too. Charts, the diversification bands and merchant logos have their own colours; [`AccentColorSourceTests`](../../code/FinanceManager.Tests.Unit/Pwa/AccentColorSourceTests.cs) lists the stylesheets that may write one.
 
 ### Motion
 

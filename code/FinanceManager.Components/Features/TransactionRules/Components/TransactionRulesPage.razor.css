@@ -5,13 +5,10 @@
     --fm-card-width: min(424px, 100vw - var(--mud-drawer-width-left) - var(--fm-content-width) - 72px);
     --strong: #212121;
     --dim: #5f5f5f;
-    --accent: #7a4d00;
-    --bad: #ac2922;
     --line: var(--mud-palette-lines-default);
     --fill: rgba(0, 0, 0, .05);
     --fill-strong: rgba(0, 0, 0, .09);
     --field-line: #888;
-    --tint: color-mix(in srgb, var(--mud-palette-primary) 20%, transparent);
     align-items: start;
     width: calc(100% - 32px);
     padding-block: 24px;
@@ -27,12 +24,9 @@
         color-scheme: dark;
         --strong: #ececec;
         --dim: #b0b0b0;
-        --accent: #ffc55c;
-        --bad: #ffa39b;
         --fill: rgba(255, 255, 255, .06);
         --fill-strong: rgba(255, 255, 255, .11);
         --field-line: #868686;
-        --tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
     }
 }
 
@@ -123,7 +117,7 @@
 }
 
 :where(.fm-rules-card) ::deep :where(:focus-visible) {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 1px;
 }
 
@@ -212,17 +206,17 @@
 
 .fm-rules ::deep .rules-card-body :is(label > input, .rule-line-value > input):focus,
 .fm-rules ::deep .rules-card-body select:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -1px;
 }
 
 .fm-rules ::deep .rules-card-body :is(input, select)[aria-invalid="true"] {
-    border-color: var(--bad);
+    border-color: var(--mud-palette-error);
 }
 
 .fm-rules ::deep .rules-error {
     display: block;
-    color: var(--bad);
+    color: var(--mud-palette-error);
     font-size: 13px;
 }
 
@@ -232,7 +226,7 @@
 
 .fm-rules ::deep .rules-error button {
     min-height: 32px;
-    color: var(--accent);
+    color: var(--fm-primary-text);
     font-weight: 500;
     text-decoration: underline;
     text-underline-offset: 3px;
@@ -270,7 +264,7 @@
 .fm-rules ::deep .rules-button--accent {
     margin-right: auto;
     padding: 0 10px;
-    color: var(--accent);
+    color: var(--fm-primary-text);
 }
 
 .fm-rules ::deep .rules-button--primary {

@@ -1,7 +1,6 @@
 .fm-users {
     --strong: #333;
     --dim: #5f5f5f;
-    --near: #855300;
     --line: var(--mud-palette-lines-default);
     --card-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .14);
     /* Softer at the start than --fm-ease, because the card covers a long way. */
@@ -16,7 +15,6 @@
     .fm-users {
         --strong: #e2e2e2;
         --dim: #a8a8a8;
-        --near: #ffb938;
         --card-shadow: 0 6px 28px rgba(0, 0, 0, .35);
     }
 }
@@ -37,7 +35,7 @@
 
 .fm-users ::deep :focus-visible {
     border-radius: 8px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 2px;
 }
 

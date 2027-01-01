@@ -51,7 +51,7 @@
 }
 
 .fm-fcrows-row--chosen {
-    background-color: var(--fm-tx-accent-tint);
+    background-color: var(--fm-primary-tint);
 }
 
 .fm-fcrows-row i {

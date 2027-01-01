@@ -78,7 +78,7 @@ h1 {
 
 .landing-primary {
     background: var(--mud-palette-primary);
-    color: #201500;
+    color: var(--mud-palette-primary-text);
     font-weight: 600;
 }
 
@@ -105,7 +105,7 @@ h1 {
 
     .landing-primary:hover:not(:disabled) {
         background: color-mix(in srgb, var(--mud-palette-primary) 86%, #fff);
-        color: #201500;
+        color: var(--mud-palette-primary-text);
     }
 }
 
