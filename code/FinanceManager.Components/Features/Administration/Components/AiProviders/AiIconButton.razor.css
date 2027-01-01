@@ -16,7 +16,7 @@
 }
 
 .fm-ai-icon ::deep .mud-icon-button:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 

@@ -62,12 +62,10 @@
 .feed-fit .feed-fit-narrow { display: none !important; }
 .feed-entry {
     container-type: inline-size;
-    --feed-amber: var(--mud-palette-primary);
-    --feed-ink: color-mix(in srgb, var(--feed-amber) 55%, var(--mud-palette-text-primary));
 }
 
 .feed-entry button { color: inherit; font: inherit; cursor: pointer; }
-.feed-entry button:focus-visible { outline: 2px solid var(--feed-ink); outline-offset: -2px; }
+.feed-entry button:focus-visible { outline: 2px solid var(--fm-primary-text); outline-offset: -2px; }
 .feed-entry .feed-summary {
     display: flex;
     align-items: center;
@@ -87,8 +85,8 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    color: var(--feed-ink);
-    background: color-mix(in srgb, var(--feed-amber) 18%, transparent);
+    color: var(--mud-palette-primary);
+    background: var(--fm-primary-tint);
 }
 
 .feed-title { flex: 1; min-width: 0; }
@@ -106,8 +104,8 @@
 .feed-title small svg { vertical-align: middle; }
 .feed-money { text-align: right; max-width: 53%; overflow-wrap: anywhere; }
 .feed-chevron { flex: none; color: var(--mud-palette-text-secondary); }
-.feed-summary[aria-expanded=true] .feed-disc { background: var(--feed-amber); color: var(--mud-palette-primary-text); }
-.feed-summary[aria-expanded=true] .feed-chevron { transform: rotate(180deg); color: var(--feed-ink); }
+.feed-summary[aria-expanded=true] .feed-disc { background: var(--mud-palette-primary); color: var(--mud-palette-primary-text); }
+.feed-summary[aria-expanded=true] .feed-chevron { transform: rotate(180deg); color: var(--fm-primary-text); }
 .feed-fold > div { overflow: hidden; }
 .feed-details { position: relative; padding: 1px 0 6px 42px; font-size: 14px; overflow-wrap: anywhere; }
 .feed-details::before {
@@ -117,17 +115,17 @@
     top: 0;
     bottom: 10px;
     width: 2px;
-    background: linear-gradient(var(--feed-amber) 35%, transparent);
+    background: linear-gradient(var(--mud-palette-primary) 35%, transparent);
 }
 
 .feed-figures { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.9fr) minmax(0,1.2fr) auto; gap: 20px; }
 .feed-figures > div { min-width: 0; }
 .feed-figures strong { line-height: 21px; margin: 2px 0; font-variant-numeric: tabular-nums; }
-.feed-trend > svg { display: block; width: 100%; margin-top: 2px; color: var(--feed-amber); }
-.feed-trend > svg circle { color: var(--feed-ink); }
+.feed-trend > svg { display: block; width: 100%; margin-top: 2px; color: var(--mud-palette-primary); }
+.feed-trend > svg circle { color: var(--fm-primary-text); }
 /* Same box as the chart: its 240 x 42 viewBox at full width. */
 .feed-trend-placeholder { display: grid; place-items: center; aspect-ratio: 240 / 42; min-height: 0; margin-top: 2px; }
-.feed-trend-loading { display: block; width: 100%; color: var(--feed-amber); mask-image: linear-gradient(90deg, transparent 2%, #000 35% 65%, transparent 98%); }
+.feed-trend-loading { display: block; width: 100%; color: var(--mud-palette-primary); mask-image: linear-gradient(90deg, transparent 2%, #000 35% 65%, transparent 98%); }
 .feed-trend-loading path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-opacity: .25; }
 /* Hidden until it moves, so reduced motion shows only the still line. */
 .feed-trend-loading .feed-trend-pulse { stroke-opacity: 1; stroke-linecap: round; stroke-dasharray: 30 200; stroke-dashoffset: 31; }
@@ -141,7 +139,6 @@
 .feed-extra .mud-chip-content { min-width: 0; white-space: normal; }
 @media (hover: hover) {
     .feed-actions button:hover { background: var(--mud-palette-action-default-hover); }
-    /* Text needs the readable amber: the ink mix is 3.3:1 on the light page. */
     .feed-summary:hover .feed-title strong, .feed-entry .feed-more:hover { color: var(--fm-primary-text); }
 }
 

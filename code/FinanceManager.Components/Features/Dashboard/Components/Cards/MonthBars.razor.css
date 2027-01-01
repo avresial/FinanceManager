@@ -71,6 +71,6 @@
 
 .month[aria-pressed=true] .tick, .month:hover .tick, .month:focus-visible .tick {
     color: var(--mud-palette-text-primary);
-    text-decoration: underline 2px #ffa000;
+    text-decoration: underline 2px var(--mud-palette-primary);
     text-underline-offset: 3px;
 }

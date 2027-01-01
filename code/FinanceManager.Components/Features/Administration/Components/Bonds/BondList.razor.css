@@ -28,7 +28,7 @@
     padding: 0 18px 0 13px;
     border-radius: 9px;
     background: var(--mud-palette-primary);
-    color: #201601;
+    color: var(--mud-palette-primary-text);
     font-weight: 600;
     white-space: nowrap;
 }
@@ -107,14 +107,14 @@ ul {
     min-height: 42px;
     margin: 0 auto;
     padding: 0 12px;
-    color: var(--ink);
+    color: var(--fm-primary-text);
     font-weight: 500;
 }
 
 .fm-bonds-more {
     min-height: 44px;
     padding: 0 8px;
-    color: var(--ink);
+    color: var(--fm-primary-text);
     font-weight: 500;
 }
 

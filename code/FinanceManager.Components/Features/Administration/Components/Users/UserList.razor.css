@@ -43,7 +43,7 @@
 }
 
 .fm-users-search input:focus {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
 }
 
 .fm-users-search button {
@@ -163,7 +163,7 @@ li {
 }
 
 .fm-users-near {
-    color: var(--near);
+    color: var(--mud-palette-warning);
     font-weight: 500;
     text-align: right;
 }

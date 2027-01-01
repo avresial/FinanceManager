@@ -1,13 +1,14 @@
-/* This page loads neither MudBlazor nor app.css, so it repeats the app's colours: canvas, muted and line are Background,
-   TextSecondary and LinesDefault in App.razor, button is --fm-nested in app.css, the rest is from AuthPage.razor.css. */
+/* This page loads neither MudBlazor nor app.css, so it repeats the app's colours: canvas, muted, line and accent are
+   Background, TextSecondary, LinesDefault and Primary in App.razor, focus and button are --fm-primary-text and --fm-nested
+   in app.css, the rest is from AuthPage.razor.css. */
 :root {
     color-scheme: light dark;
     --canvas: #f5f5f5;
     --text: #212121;
     --muted: rgba(0, 0, 0, .6);
     --line: rgba(0, 0, 0, .12);
-    --accent: #ffb528;
-    --accent-hover: #ffc452;
+    --accent: #ffb300;
+    --accent-hover: color-mix(in srgb, var(--accent) 86%, #fff);
     --focus: #805100;
     --button: rgba(0, 0, 0, .04);
     --button-hover: color-mix(in srgb, var(--text) 12%, transparent);
@@ -19,7 +20,8 @@
         --text: #ececec;
         --muted: rgba(255, 255, 255, .6);
         --line: rgba(255, 255, 255, .12);
-        --focus: #ffbe48;
+        --accent: #ffa000;
+        --focus: var(--accent);
         --button: rgba(255, 255, 255, .06);
     }
 }
@@ -93,6 +95,6 @@ button {
 }
 button:hover { background: var(--button-hover); }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
-.allow { background: var(--accent); color: #201500; }
+.allow { background: var(--accent); color: rgba(0, 0, 0, .87); }
 .allow:hover { background: var(--accent-hover); }
 a { color: var(--focus); }

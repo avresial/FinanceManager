@@ -5,7 +5,7 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
+    background: var(--fm-primary-tint);
     color: var(--fm-primary-text);
     font-weight: 500;
     font-variant-numeric: tabular-nums;

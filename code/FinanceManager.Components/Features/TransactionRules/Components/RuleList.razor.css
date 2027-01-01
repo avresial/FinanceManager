@@ -52,7 +52,7 @@
 
 .rule-open:focus-visible::after {
     border-radius: 8px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 
@@ -141,7 +141,7 @@
 }
 
 .rule-moves button:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -4px;
 }
 

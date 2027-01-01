@@ -21,12 +21,10 @@
 
     @if (_hasError && _timeline is null)
     {
-        <div class="fm-fcpage-error">
-            <TransactionsState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn't load the forecast"
-                               Text="Something went wrong fetching your forecast." role="alert" data-testid="forecast-error">
-                <MudButton OnClick="LoadData">Try again</MudButton>
-            </TransactionsState>
-        </div>
+        <TransactionsState Icon="@Icons.Material.Outlined.CloudOff" Title="Couldn't load the forecast"
+                           Text="Something went wrong fetching your forecast." role="alert" data-testid="forecast-error">
+            <MudButton OnClick="LoadData">Try again</MudButton>
+        </TransactionsState>
     }
     else if (_isLoading || _timeline is not null)
     {

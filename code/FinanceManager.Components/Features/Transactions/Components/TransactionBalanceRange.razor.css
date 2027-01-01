@@ -34,7 +34,7 @@
 }
 
 .fm-balance-ranges ::deep [aria-pressed="true"] {
-    color: var(--fm-tx-accent-text);
+    color: var(--fm-primary-text);
 }
 
 .fm-custom-range-picker ::deep .mud-picker > .mud-input-control {
@@ -46,7 +46,7 @@
 .fm-custom-range-picker ::deep .fm-tx-day::before,
 .fm-tx-day-legend::before {
     content: "";
-    border: 2.5px solid var(--fm-tx-accent-text);
+    border: 2.5px solid var(--fm-primary-text);
     border-radius: 50%;
 }
 

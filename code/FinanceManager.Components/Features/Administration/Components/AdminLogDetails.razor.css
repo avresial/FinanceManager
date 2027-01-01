@@ -38,7 +38,7 @@ h2:focus {
 }
 
 .fm-log-sev--warning {
-    color: var(--log-amber, var(--mud-palette-warning));
+    color: var(--mud-palette-warning);
 }
 
 .fm-log-message {
@@ -108,7 +108,7 @@ h2:focus {
 
 .fm-log-trace:focus-visible {
     border-radius: 8px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 2px;
 }
 
@@ -126,7 +126,7 @@ h2:focus {
 
 .fm-log-icon:focus-visible,
 .fm-log-back:focus-visible {
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 2px;
 }
 

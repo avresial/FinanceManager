@@ -12,8 +12,8 @@
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    background: var(--fm-tx-accent-tint);
-    color: var(--fm-tx-accent-text);
+    background: var(--fm-primary-tint);
+    color: var(--mud-palette-primary);
 }
 
 .fm-tx-state h2 {
@@ -49,6 +49,6 @@
 }
 
 .fm-tx-state-actions ::deep .mud-button-text {
-    background: var(--fm-tx-accent-tint);
-    color: var(--fm-tx-accent-text);
+    background: var(--fm-primary-tint);
+    color: var(--fm-primary-text);
 }

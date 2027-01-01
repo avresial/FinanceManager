@@ -13,12 +13,6 @@
     }
 }
 
-.fm-fcpage-error {
-    /* The accent of TransactionsState. */
-    --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 34%, var(--mud-palette-text-primary));
-}
-
 .fm-fcpage-stale {
     display: flex;
     align-items: center;
@@ -26,7 +20,7 @@
     max-width: 1650px;
     min-height: 44px;
     margin-inline: auto;
-    color: #b23c00;
+    color: var(--mud-palette-warning);
     font-size: .875rem;
 }
 
@@ -51,10 +45,4 @@
 .fm-fcpage-stale button:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: -2px;
-}
-
-@media (prefers-color-scheme: dark) {
-    .fm-fcpage-stale {
-        color: #ffb74d;
-    }
 }

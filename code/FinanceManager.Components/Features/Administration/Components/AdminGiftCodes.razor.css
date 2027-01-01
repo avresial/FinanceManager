@@ -227,9 +227,9 @@
     background: var(--mud-palette-action-default-hover);
 }
 
-/* The amber "Unused" and the green of a redeemed code are 4.4:1 and 4.1:1 on the hovered row of the light theme. */
+/* The green of a redeemed code is 4.1:1 on the hovered row of the light theme. */
 @media (prefers-color-scheme: light) {
-    .gift-item:hover .gift-what:is([data-state="Active"], [data-state="Redeemed"]) {
+    .gift-item:hover .gift-what[data-state="Redeemed"] {
         color: var(--mud-palette-text-primary);
     }
 }

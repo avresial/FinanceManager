@@ -75,7 +75,7 @@ h3 {
 }
 
 .fm-bond ::deep [aria-invalid=true] {
-    border-color: var(--bad);
+    border-color: var(--mud-palette-error);
 }
 
 .fm-bond ::deep .fm-bond-error,
@@ -87,7 +87,7 @@ h3 {
 }
 
 .fm-bond ::deep .fm-bond-error {
-    color: var(--bad);
+    color: var(--mud-palette-error);
 }
 
 .fm-bond ::deep .fm-bond-hint {
@@ -160,7 +160,7 @@ h3 {
     align-items: center;
     gap: 5px;
     padding: 0 4px;
-    color: var(--ink);
+    color: var(--fm-primary-text);
 }
 
 .fm-bond-heading ::deep .mud-icon-root,
@@ -188,7 +188,7 @@ h3 {
 .fm-bond-today,
 .fm-bond-unused {
     margin-left: 6px;
-    color: var(--ink);
+    color: var(--fm-primary-text);
     font-size: 12px;
 }
 
@@ -248,12 +248,12 @@ footer {
     padding: 0 18px;
     border-radius: 9px;
     background: var(--mud-palette-primary);
-    color: #201601;
+    color: var(--mud-palette-primary-text);
     font-weight: 600;
 }
 
 .fm-bond ::deep .fm-bond-save:disabled {
-    color: #201601;
+    color: var(--mud-palette-primary-text);
 }
 
 /* Saving takes a moment and should not flicker, but this state stays until the user has decided. */
@@ -264,7 +264,7 @@ footer {
 
 .fm-bond ::deep .fm-bond-remove {
     margin-right: auto;
-    color: var(--bad);
+    color: var(--mud-palette-error);
 }
 
 .fm-bond ::deep .fm-bond-delete {
@@ -275,7 +275,7 @@ footer {
     padding: 0;
     border-top: 1px solid var(--line);
     border-radius: 0;
-    color: var(--bad);
+    color: var(--mud-palette-error);
 }
 
 footer {

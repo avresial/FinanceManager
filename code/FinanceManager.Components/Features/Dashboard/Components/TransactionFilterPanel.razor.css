@@ -102,8 +102,6 @@
 }
 
 .fm-filter-directions {
-    /* Darker than on the chips: here the accent tint lies on top of the fill. */
-    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 24%, var(--mud-palette-text-primary));
     position: relative;
     isolation: isolate;
     display: grid;
@@ -120,7 +118,7 @@
     width: calc(100% / 3);
     transform: translateX(calc(var(--direction-index) * 100%));
     border-radius: inherit;
-    background: var(--fm-tx-accent-tint);
+    background: var(--fm-primary-tint);
     box-shadow: inset 0 0 0 1.5px var(--mud-palette-primary);
 }
 
@@ -147,12 +145,17 @@
 }
 
 .fm-filter-body ::deep [aria-pressed="true"] {
-    color: var(--fm-tx-accent-text);
+    color: var(--fm-primary-text);
+}
+
+/* Here the tint lies on top of the fill, where the amber of the dark theme is only 4.3:1. */
+.fm-filter-directions ::deep [aria-pressed="true"] {
+    color: var(--mud-palette-text-primary);
 }
 
 .fm-filter-kinds ::deep [aria-pressed="true"],
 .fm-filter-chips ::deep [aria-pressed="true"] {
-    background: var(--fm-tx-accent-tint);
+    background: var(--fm-primary-tint);
     box-shadow: inset 0 0 0 1.5px var(--mud-palette-primary);
 }
 

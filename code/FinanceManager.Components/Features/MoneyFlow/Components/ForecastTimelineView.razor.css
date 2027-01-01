@@ -26,9 +26,6 @@
     --muted: rgba(0, 0, 0, .6);
     --mark: rgba(0, 0, 0, .6);
     --axis: rgba(0, 0, 0, .26);
-    /* The accent of TransactionsState. */
-    --fm-tx-accent-tint: color-mix(in srgb, var(--mud-palette-primary) 17%, transparent);
-    --fm-tx-accent-text: color-mix(in srgb, var(--mud-palette-primary) 34%, var(--mud-palette-text-primary));
     color: var(--strong);
     font-variant-numeric: tabular-nums;
     letter-spacing: normal;

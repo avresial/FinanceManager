@@ -71,7 +71,7 @@ h2 {
 /* Cash is where most people start. */
 .welcome li:first-child .welcome-button:not(.welcome-import) {
     background: var(--mud-palette-primary);
-    color: #201500;
+    color: var(--mud-palette-primary-text);
 }
 
 .welcome-button:focus-visible {

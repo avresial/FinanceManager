@@ -1,8 +1,6 @@
 .fm-bonds {
     --strong: #333;
     --dim: #666;
-    --ink: #875700;
-    --bad: #ac2922;
     --line: var(--mud-palette-lines-default);
     --field-line: #888;
     --card-shadow: 0 0 0 1px var(--line), 0 6px 28px rgba(0, 0, 0, .19);
@@ -19,8 +17,6 @@
         color-scheme: dark;
         --strong: #e6e6e6;
         --dim: #b8b8b8;
-        --ink: #ffb938;
-        --bad: #ffa39b;
     }
 }
 
@@ -44,7 +40,7 @@
 
 .fm-bonds ::deep :focus-visible {
     border-radius: 7px;
-    outline: 2px solid var(--ink);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 1px;
 }
 

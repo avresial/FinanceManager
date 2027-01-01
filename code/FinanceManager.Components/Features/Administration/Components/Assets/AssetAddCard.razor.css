@@ -39,7 +39,7 @@
 }
 
 .asset-add-warn {
-    color: var(--asset-accent, #b45309);
+    color: var(--mud-palette-warning);
     overflow-wrap: anywhere;
 }
 
@@ -72,7 +72,7 @@
 .asset-add-listing-fields {
     margin: 4px 0 12px;
     padding: 4px 0 4px 12px;
-    border-left: 2px solid var(--asset-accent, #b45309);
+    border-left: 2px solid var(--mud-palette-primary);
 }
 
 .asset-add-actions {
@@ -92,7 +92,7 @@
 
 .asset-add button { min-height: 42px; }
 .asset-add button:disabled { opacity: .5; }
-.asset-add .asset-add-danger { margin-bottom: 0; color: var(--asset-danger); }
+.asset-add .asset-add-danger { margin-bottom: 0; color: var(--mud-palette-error); }
 .asset-add-footer-start { margin-top: 8px; }
 
 /* Create and everything it answers stay in view when the card is taller than the window. */
@@ -116,5 +116,5 @@
 .asset-add-review-row label { display: flex; flex: 1; align-items: center; min-width: 0; gap: 8px; }
 .asset-add-review-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .asset-add-review-row input { flex: none; width: 18px; height: 18px; accent-color: var(--mud-palette-primary); }
-.asset-add-edit { min-height: 44px; color: var(--asset-accent); padding-inline: 5px; }
+.asset-add-edit { min-height: 44px; color: var(--fm-primary-text); padding-inline: 5px; }
 .asset-add h2:focus { outline: none; }

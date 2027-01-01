@@ -27,7 +27,7 @@
 
 .fm-model:focus-visible {
     border-radius: 8px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: -2px;
 }
 
@@ -103,7 +103,7 @@
 
 .fm-model-link:focus-visible > span {
     border-radius: 4px;
-    outline: 2px solid var(--mud-palette-primary);
+    outline: 2px solid var(--fm-primary-text);
     outline-offset: 1px;
 }
 
