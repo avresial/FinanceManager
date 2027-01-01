@@ -38,6 +38,7 @@ internal static class Registration
                 .AddScoped<IInvestmentRateService, InvestmentRateService>()
                 .AddScoped<ISavingsRateService, SavingsRateService>()
                 .AddScoped<ILiabilitiesService, LiabilitiesService>()
+                .AddScoped<IWealthHistoryService, WealthHistoryService>()
                 .AddScoped<IUnconvertedCurrencyService, UnconvertedCurrencyService>()
                 .AddScoped<IInvestmentPaycheckEstimatorService, InvestmentPaycheckEstimatorService>()
                 .AddScoped<IEssentialSpendingServiceTyped, CurrencyEssentialSpendingService>()

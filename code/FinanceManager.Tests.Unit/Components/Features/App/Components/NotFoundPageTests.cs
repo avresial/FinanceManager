@@ -2,6 +2,8 @@ using Blazored.LocalStorage;
 using Bunit;
 using Bunit.TestDoubles;
 using FinanceManager.Components.Features.App.Components;
+using FinanceManager.Components.Features.MoneyFlow.HttpClients;
+using FinanceManager.Components.Features.Transactions.Shared.Services;
 using FinanceManager.Components.Shared.Components;
 using FinanceManager.Components.Shared.Layout;
 using FinanceManager.Components.Shared.Services;
@@ -155,6 +157,10 @@ public class NotFoundPageTests
         context.Services.AddSingleton(Mock.Of<ISettingsService>());
         context.Services.AddSingleton(new PageActivityTracker());
         context.Services.AddSingleton(Mock.Of<ILocalStorageService>());
+        context.Services.AddSingleton<ISnapshotService, LocalStorageSnapshotService>();
+        context.Services.AddSingleton<ISnapshotRefreshCoordinator, SnapshotRefreshCoordinator>();
+        context.Services.AddSingleton(new WealthHistoryHttpClient(new HttpClient { BaseAddress = new Uri("http://localhost/") }));
+        context.Services.AddSingleton<TransactionDataSynchronizationService>();
 
         var viewport = new Mock<IBrowserViewportService>();
         viewport.Setup(v => v.SubscribeAsync(It.IsAny<Guid>(),

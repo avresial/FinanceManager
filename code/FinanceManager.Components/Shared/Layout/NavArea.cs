@@ -1,4 +1,5 @@
 using FinanceManager.Domain.Identity.Entities;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using MudBlazor;
 using System.Security.Claims;
 
@@ -15,13 +16,10 @@ public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Tit
     private static readonly NavDestination _adminAssets = new("Assets", Icons.Material.Filled.Inventory, "Admin/Assets", "nav-admin-assets");
     private static readonly NavDestination _adminLogs = new("Logs", Icons.Material.Filled.ReportProblem, "Admin/Logs", "nav-admin-logs");
 
-    public static readonly NavArea App = new(NavDestinations.Dashboard,
-        [
-            ("Money", [NavDestinations.Transactions, NavDestinations.Subscriptions, NavDestinations.Forecast]),
-            ("Wealth", [NavDestinations.Assets, NavDestinations.Liabilities]),
-            ("Tools", [NavDestinations.Alerts, NavDestinations.Automation]),
-        ],
-        [NavDestinations.Dashboard with { Title = "Home" }, NavDestinations.Transactions, NavDestinations.Subscriptions, NavDestinations.Assets]);
+    /// <summary>The app with every link.</summary>
+    public static readonly NavArea App = CreateApp(NavDestinations.Assets, NavDestinations.Liabilities);
+
+    private static readonly NavArea _pendingApp = CreateApp(NavDestinations.Assets with { IsPending = true }, NavDestinations.Liabilities with { IsPending = true });
 
     public static readonly NavArea Admin = new(_adminDashboard,
         [
@@ -46,6 +44,24 @@ public sealed record NavArea(NavDestination Dashboard, IReadOnlyList<(string Tit
     public IReadOnlyList<NavDestination> OnlyInMenu { get; } = [.. Groups.SelectMany(group => group.Items).Except(BottomBar), NavDestinations.Settings];
 
     /// <summary>The area of <paramref name="relativePath"/>, relative to the base address. Only administrators get the admin links.</summary>
-    public static NavArea For(string relativePath, ClaimsPrincipal user) =>
-        relativePath.StartsWith("Admin/", StringComparison.OrdinalIgnoreCase) && user.IsInRole(nameof(UserRole.Admin)) ? Admin : App;
+    /// <param name="wealth">Which of Assets and Liabilities the user has; null keeps their places free until that is known.</param>
+    public static NavArea For(string relativePath, ClaimsPrincipal user, WealthHistory? wealth)
+    {
+        if (relativePath.StartsWith("Admin/", StringComparison.OrdinalIgnoreCase) && user.IsInRole(nameof(UserRole.Admin))) return Admin;
+        if (wealth is null) return _pendingApp;
+        return CreateApp(wealth.HasHadAssets ? NavDestinations.Assets : null, wealth.HasHadLiabilities ? NavDestinations.Liabilities : null);
+    }
+
+    private static NavArea CreateApp(NavDestination? assets, NavDestination? liabilities)
+    {
+        List<(string Title, IReadOnlyList<NavDestination> Items)> groups =
+        [
+            ("Money", [NavDestinations.Transactions, NavDestinations.Subscriptions, NavDestinations.Forecast]),
+            ("Wealth", [.. new[] { assets, liabilities }.OfType<NavDestination>()]),
+            ("Tools", [NavDestinations.Alerts, NavDestinations.Automation]),
+        ];
+        return new(NavDestinations.Dashboard, [.. groups.Where(group => group.Items.Count > 0)],
+            // Forecast takes the place of Assets, so the bar keeps its five places.
+            [NavDestinations.Dashboard with { Title = "Home" }, NavDestinations.Transactions, NavDestinations.Subscriptions, assets ?? NavDestinations.Forecast]);
+    }
 }

@@ -3,7 +3,7 @@
     @foreach (var item in Area.BottomBar)
     {
         var active = item.Matches(CurrentPath);
-        <a @key="item.TestId" href="@item.Href" class="@(active ? "active" : null)" aria-current="@(active ? "page" : null)" data-testid="@($"bottom-{item.TestId}")">
+        <a @key="item.TestId" href="@item.Href" class="@(item.IsPending ? "invisible" : active ? "active" : null)" aria-current="@(active ? "page" : null)" data-testid="@($"bottom-{item.TestId}")">
             <MudIcon Icon="@item.Icon" />
             <span>@item.Title</span>
         </a>

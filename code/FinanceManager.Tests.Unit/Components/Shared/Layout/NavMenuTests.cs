@@ -1,8 +1,10 @@
 using Bunit;
 using FinanceManager.Components;
 using FinanceManager.Components.Shared.Layout;
+using FinanceManager.Domain.MoneyFlow.Entities;
 using MudBlazor;
 using MudBlazor.Services;
+using System.Security.Claims;
 
 namespace FinanceManager.Tests.Unit.Components.Shared.Layout;
 
@@ -13,7 +15,7 @@ public class NavMenuTests
     {
         var context = new BunitContext();
         context.JSInterop.Mode = JSRuntimeMode.Loose;
-        // No other services: the menu must not depend on data, so no link can appear late.
+        // No other services: the menu only draws the area it is given.
         context.Services.AddMudServices();
         return context;
     }
@@ -31,6 +33,35 @@ public class NavMenuTests
             [("Dashboard", ""), ("Transactions", "Transactions"), ("Subscriptions", "Subscriptions"), ("Forecast", "CashFlowForecast"),
              ("Assets", "Assets"), ("Liabilities", "Liabilities"), ("Alerts", "Alerts"), ("Automation", "TransactionRules")],
             cut.FindAll("a").Select(link => (link.TextContent.Trim(), link.GetAttribute("href") ?? "")));
+    }
+
+    [Theory]
+    [InlineData(true, false, new[] { "Assets" })]
+    [InlineData(false, true, new[] { "Liabilities" })]
+    [InlineData(false, false, new string[0])]
+    public async Task Wealth_HasOnlyTheLinksOfThisUser_AndDisappearsWithoutAny(bool assets, bool liabilities, string[] expected)
+    {
+        await using var context = CreateContext();
+        var area = NavArea.For("", new ClaimsPrincipal(), new WealthHistory(assets, liabilities));
+
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, area).Add(x => x.DrawerIsOpen, true));
+        Assert.Equal(["Dashboard", "Transactions", "Subscriptions", "Forecast", .. expected, "Alerts", "Automation"], cut.FindAll("a").Select(link => link.TextContent.Trim()));
+        Assert.Equal(expected.Length > 0 ? ["Money", "Wealth", "Tools"] : ["Money", "Tools"], cut.FindAll(".fm-nav-heading").Select(heading => heading.TextContent));
+
+        cut.Render(parameters => parameters.Add(x => x.DrawerIsOpen, false));
+        Assert.Equal(expected.Length > 0 ? 3 : 2, cut.FindComponents<MudDivider>().Count);
+    }
+
+    [Fact]
+    public async Task BeforeTheAnswer_WealthKeepsItsPlaceWithoutShowing()
+    {
+        await using var context = CreateContext();
+
+        var cut = context.Render<NavMenu>(parameters => parameters.Add(x => x.Area, NavArea.For("", new ClaimsPrincipal(), null)).Add(x => x.DrawerIsOpen, true));
+
+        var hidden = Assert.Single(cut.FindAll(".invisible"));
+        Assert.Equal("Wealth", hidden.GetAttribute("aria-label"));
+        Assert.Equal(["Assets", "Liabilities"], hidden.QuerySelectorAll("a").Select(link => link.TextContent.Trim()));
     }
 
     [Fact]
