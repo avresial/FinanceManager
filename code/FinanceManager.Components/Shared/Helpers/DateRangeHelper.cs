@@ -11,6 +11,13 @@ public static class DateRangeHelper
     /// </summary>
     public const string CustomRangeKey = "Custom";
 
+    /// <summary>
+    /// The text a range selector shows for <paramref name="selection"/>: the "Month" key reads as the name of the month
+    /// its range starts in ("January", or "Jan" when <paramref name="compact"/>); every other key reads as itself.
+    /// </summary>
+    public static string GetDisplayName(string selection, DateTime start, bool compact = false) =>
+        selection == "Month" ? start.ToString(compact ? "MMM" : "MMMM", DateFormatter.Culture) : selection;
+
     public static (DateTime Start, DateTime End) GetRange(
         string selection,
         DateTime? customStart,

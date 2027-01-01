@@ -50,6 +50,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
     private DateRange? _customRange;
     private DateTime _rangeStart;
     private DateTime _rangeEnd;
+    private DateTime _monthStart;
     private bool _rangeWasSelected;
 
     private IReadOnlyList<string> _currencies = [];
@@ -387,6 +388,7 @@ public partial class TransactionsPage : ComponentBase, IAsyncDisposable
         end = DateTime.SpecifyKind(end, DateTimeKind.Utc);
         _rangeStart = start > end ? DateTime.SpecifyKind(end.Date, DateTimeKind.Utc) : start;
         _rangeEnd = end;
+        _monthStart = DateRangeHelper.GetRange("Month", null, null, now, now, now).Start;
     }
 
     private TransactionLogQuery BuildQuery(TransactionLogCursor? cursor = null) =>
