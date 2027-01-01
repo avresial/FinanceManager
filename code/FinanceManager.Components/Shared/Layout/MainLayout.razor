@@ -1,4 +1,8 @@
 @using Blazored.LocalStorage
+@using FinanceManager.Components.Features.MoneyFlow.HttpClients
+@using FinanceManager.Components.Features.Transactions.Shared.Services
+@using FinanceManager.Components.Shared.Models
+@using FinanceManager.Domain.MoneyFlow.Entities
 @inherits LayoutComponentBase
 @implements IAsyncDisposable
 
@@ -7,9 +11,9 @@
         <RedirectToLogin />
     </NotAuthorized>
     <Authorized Context="authentication">
-        @if (_menuOpen is not null)
+        @if (_menuOpen is not null && _linksRead)
         {
-        var area = NavArea.For(CurrentPath, authentication.User);
+        var area = NavArea.For(CurrentPath, authentication.User, _wealth);
         <MudLayout>
             <MudAppBar Dense Elevation="0" inert="@_overlayOpen">
                 @if (!_isMobile)
@@ -67,10 +71,19 @@
     [Inject] public IBrowserViewportService BrowserViewportService { get; set; } = default!;
     [Inject] public ISettingsService SettingsService { get; set; } = default!;
     [Inject] public ILocalStorageService LocalStorage { get; set; } = default!;
+    [Inject] public ISnapshotRefreshCoordinator SnapshotRefreshCoordinator { get; set; } = default!;
+    [Inject] public WealthHistoryHttpClient WealthHistoryHttpClient { get; set; } = default!;
+    [Inject] public TransactionDataSynchronizationService TransactionDataSynchronizationService { get; set; } = default!;
     [Inject] public ILogger<MainLayout> Logger { get; set; } = default!;
 
     private static readonly TimeSpan _signOutPatience = TimeSpan.FromSeconds(5);
     private const string _menuCollapsedKey = "navMenuCollapsed";
+    private static readonly WealthHistory _allWealthLinks = new(HasHadAssets: true, HasHadLiabilities: true);
+    private readonly RefreshVersionGate _wealthGate = new();
+    // Which of Assets and Liabilities the user has; null until this browser or the server has answered.
+    private WealthHistory? _wealth;
+    // The shell waits for the remembered answer, so a later visit paints the right links at once.
+    private bool _linksRead;
     private readonly Guid _viewportSubscriptionId = Guid.NewGuid();
     private string _displayName = string.Empty;
     private PricingLevel? _pricingLevel;
@@ -98,16 +111,21 @@
             return ValueTask.CompletedTask;
         });
         UserService.OnUserChangeEvent += OnUserChanged;
+        TransactionDataSynchronizationService.TransactionsChanged += OnTransactionsChanged;
     }
 
     protected override async Task OnInitializedAsync()
     {
         _menuOpen = !await ReadMenuCollapsedAsync();
-        StateHasChanged();
 
         var loggedUser = await LoginService.GetLoggedUser();
-        if (loggedUser is null) return;
+        if (loggedUser is null)
+        {
+            await ShowWealthLinks(_allWealthLinks);
+            return;
+        }
         _currentUserId = loggedUser.UserId;
+        _ = RefreshWealthLinksAsync(loggedUser.UserId);
 
         // Warm the preferred-currency cache before pages render, so components that read the
         // display currency synchronously already see the user's preference. Started alongside the
@@ -118,6 +136,41 @@
 
         _pricingLevel = user?.PricingLevel;
         _displayName = user is null ? loggedUser.UserName : UserDisplayName.From(user);
+    }
+
+    private void OnTransactionsChanged()
+    {
+        if (_currentUserId is int userId) _ = InvokeAsync(() => RefreshWealthLinksAsync(userId));
+    }
+
+    // Stale-while-revalidate, see docs/architecture/concepts/ui-snapshots.md.
+    private async Task RefreshWealthLinksAsync(int userId)
+    {
+        var result = await SnapshotRefreshCoordinator.RunAsync(new SnapshotRefreshRequest<WealthHistorySnapshot, WealthHistory>
+        {
+            Key = $"wealth-links:v1:{userId}",
+            Gate = _wealthGate,
+            ToModel = snapshot => snapshot.UserId == userId ? new WealthHistory(snapshot.HasHadAssets, snapshot.HasHadLiabilities) : null,
+            FetchAsync = async () => await WealthHistoryHttpClient.GetAsync(userId),
+            ToSnapshot = model => new WealthHistorySnapshot { UserId = userId, HasHadAssets = model.HasHadAssets, HasHadLiabilities = model.HasHadLiabilities },
+            // Links already on screen only follow a fresh answer, never a stored one that may be older.
+            OnSnapshotPainted = model => ShowWealthLinks(_wealth ?? model),
+            OnSnapshotMissing = () => ShowWealthLinks(_wealth),
+        });
+
+        if (result.Outcome is SnapshotRefreshOutcome.Refreshed or SnapshotRefreshOutcome.Unchanged)
+            await ShowWealthLinks(result.Model);
+        // With nothing remembered, a failed check must not leave the pages without a link. They explain themselves when empty.
+        else if (result.IsBlockingFailure && _wealth is null)
+            await ShowWealthLinks(_allWealthLinks);
+    }
+
+    private Task ShowWealthLinks(WealthHistory? wealth)
+    {
+        _wealth = wealth;
+        _linksRead = true;
+        StateHasChanged();
+        return Task.CompletedTask;
     }
 
     // The ErrorBoundary latches its error state; recover on navigation so a failure on one page
@@ -228,6 +281,7 @@
         Navigation.LocationChanged -= OnLocationChanged;
         _navigationRegistration?.Dispose();
         UserService.OnUserChangeEvent -= OnUserChanged;
+        TransactionDataSynchronizationService.TransactionsChanged -= OnTransactionsChanged;
         await BrowserViewportService.UnsubscribeAsync(_viewportSubscriptionId);
     }
 }

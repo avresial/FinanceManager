@@ -3,6 +3,9 @@ namespace FinanceManager.Components.Shared.Layout;
 /// <summary>A page the navigation can open. The menu and the bottom bar share these, so a page has the same name and icon in both.</summary>
 public sealed record NavDestination(string Title, string Icon, string Href, string TestId)
 {
+    /// <summary>Takes its place without being shown, because it is not known yet whether this user has the link.</summary>
+    public bool IsPending { get; init; }
+
     /// <summary>Whether <paramref name="relativePath"/>, relative to the base address, is this page or one below it.</summary>
     public bool Matches(string relativePath) => IsAtOrBelow(relativePath, Href);
 

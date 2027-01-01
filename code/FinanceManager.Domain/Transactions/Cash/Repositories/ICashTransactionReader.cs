@@ -61,6 +61,12 @@ public interface ICashTransactionReader
     Task<OwnerLedgerRange> GetValueRange(int userId, DateTime start, DateTime end, CancellationToken ct = default);
 
     /// <summary>
+    /// The net change per currency and UTC day of every entry posted up to <paramref name="asOf"/>, in no particular order. Days without
+    /// entries are omitted, so the running sum per currency gives each day's closing balance without reading every entry.
+    /// </summary>
+    Task<IReadOnlyList<OwnerDailyChange>> GetDailyChanges(int userId, DateTime asOf, CancellationToken ct = default);
+
+    /// <summary>
     /// The running balance after each of the owner's entries with these ids: the sum of <c>ValueChange</c> over every entry of the owner in
     /// the same currency ordered at or before it (posting date, then entry id). Filters never apply, so it is the pooled ledger balance.
     /// Ids that are missing or belong to someone else are omitted.

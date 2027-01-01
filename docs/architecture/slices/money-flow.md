@@ -210,6 +210,7 @@ Income and all other series never see the older charges.
 | M8 | Subscription totals add amounts in the preferred currency only, and an exchange rate alone is never a price change | [SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs), [RecurringTransactionResult.cs](../../../code/FinanceManager.Domain/Labels/Entities/RecurringTransactionResult.cs) |
 | M9 | The only `Salary` label (any letter case) cannot be renamed or deleted; the API answers 409 with the reason | [FinancialLabelController.cs](../../../code/FinanceManager.Api/Features/Labels/Controllers/FinancialLabelController.cs), [WellKnownFinancialLabels.cs](../../../code/FinanceManager.Domain/Labels/Entities/WellKnownFinancialLabels.cs) |
 | M10 | Two labels cannot get the same name, ignoring letter case and surrounding spaces; the API answers 409 with the reason and stores names trimmed. The database has no unique index | [FinancialLabelNames.cs](../../../code/FinanceManager.Domain/Labels/Entities/FinancialLabelNames.cs), [FinancialLabelController.cs](../../../code/FinanceManager.Api/Features/Labels/Controllers/FinancialLabelController.cs) |
+| M11 | Assets and Liabilities are linked only for someone who has ever had one: a liability when a currency's pooled cash ended any UTC day below zero, an asset when one ended a day above zero or any bond entry, trade or dividend is recorded. `HasAssets` and `HasLiabilities` answer for today only | [WealthHistoryService.cs](../../../code/FinanceManager.Application/MoneyFlow/NetWorth/WealthHistoryService.cs) |
 
 ## Edge cases
 
@@ -229,6 +230,7 @@ Income and all other series never see the older charges.
 | Irregular purchases at one merchant that happen to have similar amounts | Not recurring. A steady amount (at least half of consecutive charges identical) on schedule (at least 70% of dates within 5 days of the expected date, for weekly 2 days, or 1 when the amount varies) is enough alone. A steady amount off schedule also needs a merchant whose purchases are at least 75% regular; a varying amount must keep the schedule and needs either such a merchant or twice the minimum occurrences. Income skips these checks ([RecurringPatternDetector.cs](../../../code/FinanceManager.Application/Labels/RecurringTransactions/RecurringPatternDetector.cs)) |
 | Subscriptions calendar, a past day without an imported charge | Stays empty even when the cadence expected a payment: past days show recorded charges only, and expected ones start today ([SubscriptionMonth.cs](../../../code/FinanceManager.Components/Features/Labels/Models/SubscriptionMonth.cs)) |
 | Outgoing transfer to own savings or a broker | Counted as spending unless labelled with an Investment classification |
+| Payments and income of one day, imported in any order | They net before the day counts as a past liability, as on the Liabilities chart |
 | Labels on bonds or trades | Not used by spending analytics, which are cash-only |
 
 ## Code map
@@ -239,10 +241,11 @@ Income and all other series never see the older charges.
 | Api | `Features/MoneyFlow/Controllers` (assets, liabilities, forecast, spending, unconverted currencies, money flow) |
 | Application | `MoneyFlow/*` (NetWorth, Balances, Assets, SavingsRate, InvestmentRate, InvestmentPaycheck, Spending, LabelsValue, CashFlowForecast), `Labels` (recurring detection) |
 | Domain | `MoneyFlow/Entities`, `Labels` (classification catalog), `Transactions/Shared/OwnerLedgerWalk.cs` |
-| Infrastructure | cash transaction reader (`GetLabelTotals`, `GetLabeledEntries`, `GetRecurringCandidates`), cash/bond readers (`GetPositions`, `GetValueRange`) |
+| Infrastructure | cash transaction reader (`GetLabelTotals`, `GetLabeledEntries`, `GetRecurringCandidates`), cash/bond readers (`GetPositions`, `GetValueRange`, and `GetDailyChanges` for cash) |
 
 ## Tests that prove it
 
+- `WealthHistoryServiceTests`, `WealthHistoryControllerTests`, `CashDailyChangesTests`, `MainLayoutTests`.
 - `NetWorthServiceTests`, `LiabilitiesServiceTests`, `BalanceServiceTests`, `BondBalanceServiceTests`, `MoneyFlowConversionTests`, `CurrentBalanceReconciliationTests`, `UnconvertedCurrencyServiceTests`.
 - `SavingsRateServiceTests`, `SavingsRateTests`, `InvestmentRateServiceTests`, `MonthlyInvestingServiceTests`, `MonthlyInvestingCardTests`, `InvestmentRateCardTests`, `InvestmentPaycheckEstimatorServiceTests`, `LabelsValueServiceTests`, `CurrencyEssentialSpendingServiceTests`.
 - `ForecastTimelineTests`, `CashFlowForecastPageTests`, `CashFlowForecastServiceTests`, `CashFlowForecastControllerTests`, `RecurringTransactionDetectorServiceTests`, `RecurringTransactionCurrencyTests`, `RecurringRateRequestTests`, `ExchangeRateLookupLimitTests`, `SqliteRecurringSubscriptionTests`, `AddRecurringSubscriptionCurrencyMigrationTests`, `RecurringDetectionRulesTests`, `RecurringPatternDetectorTests`, `RecurringPriceChangesTests`, `SimilarMerchantsTests`, `SubscriptionPriceChangeTests`, `SubscriptionPriceAlertTests`.
